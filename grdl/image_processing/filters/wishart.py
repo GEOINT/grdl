@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Complex Wishart Filter - Joint speckle filtering for polarimetric SAR data.
 
@@ -17,9 +16,10 @@ therefore provide a measure of similarity for polarimetric SAR processing.
 This implementation computes matrix distances over a local spatial window,
 derives an adaptive threshold from their median and median absolute deviation,
 and averages neighboring matrices with exponentially decaying weights. Neighbors
-beyond the threshold receive zero weight. Where accumulated weight is below
-min_weight_sum, the original matrix is retained. The weights are data-adaptive;
-the retained enl argument is informational and does not affect this calculation.
+beyond the threshold receive zero weight. The distance is the symmetrized
+Gaussian KL (Jeffreys) divergence of once-regularized matrices, evaluated using
+Cholesky solves. The center always has unit weight. The retained enl argument
+is informational and does not affect filtering.
 
 Input Data Formats
 ------------------
@@ -68,26 +68,156 @@ Created
 
 Modified
 --------
-2026-10-30
+2026-11-19
 """
 
 import logging
-from typing import Annotated, Any
 import warnings
+from importlib import import_module
+from typing import Annotated, Any
 
 import numpy as np
 
+from grdl.exceptions import ValidationError
 from grdl.image_processing.decomposition.pol_matrix import validate_matrix_type
 from grdl.image_processing.filters.base import PolarimetricFilter
 from grdl.image_processing.params import Desc, Range
 from grdl.image_processing.versioning import processor_tags, processor_version
 from grdl.vocabulary import ImageModality, ProcessorCategory
 
+try:
+    _numba: Any = import_module('numba')
+    _HAS_NUMBA = True
+except ImportError:
+    _numba = None
+    _HAS_NUMBA = False
 
 logger = logging.getLogger(__name__)
 
+_NUMPY_DISTANCE_BYTES = 8 * 1024 * 1024
+_PARALLEL_MIN_PIXELS = 4096
+_PARALLEL_PIXELS_PER_THREAD = 1024
+_DISTANCE_ROUNDOFF = 64 * np.finfo(np.float64).eps
 
-@processor_version('2.0.0')
+
+if _HAS_NUMBA:
+
+    @_numba.njit(cache=True)
+    def _wishart_distance_nb(
+        center: np.ndarray, neighbor: np.ndarray,
+        forward: np.ndarray, reverse: np.ndarray,
+    ) -> float:
+        """Evaluate one pair using reusable triangular-solve workspace."""
+        dimension = center.shape[0]
+        forward_sum = 0.0
+        reverse_sum = 0.0
+        for row in range(dimension):
+            for column in range(row + 1):
+                forward_value = neighbor[row, column]
+                reverse_value = center[row, column]
+                for inner in range(column, row):
+                    forward_value -= center[row, inner] * forward[inner, column]
+                    reverse_value -= neighbor[row, inner] * reverse[inner, column]
+                forward_value /= center[row, row]
+                reverse_value /= neighbor[row, row]
+                forward[row, column] = forward_value
+                reverse[row, column] = reverse_value
+                forward_sum += abs(forward_value) ** 2
+                reverse_sum += abs(reverse_value) ** 2
+        trace_sum = forward_sum + reverse_sum
+        distance = trace_sum - 2 * dimension
+        tolerance = _DISTANCE_ROUNDOFF * max(trace_sum, 2 * dimension)
+        if not np.isfinite(distance) or distance < -tolerance:
+            return np.nan
+        return max(distance, 0.0)
+
+    @_numba.njit(cache=True)
+    def _filter_wishart_rows_nb(
+        padded: np.ndarray, factors: np.ndarray, kernel_size: int, sigma_range: float,
+        start: int, stop: int, result: np.ndarray, valid: np.ndarray,
+    ) -> None:
+        """Fuse a row range using private, reusable window scratch buffers."""
+        half = kernel_size // 2
+        cols = padded.shape[1] - 2 * half
+        dimension = padded.shape[2]
+        count = kernel_size * kernel_size
+        for row in range(start, stop):
+            distances = np.empty(count, dtype=np.float64)
+            deviations = np.empty(count, dtype=np.float64)
+            forward = np.empty((dimension, dimension), dtype=np.complex128)
+            reverse = np.empty((dimension, dimension), dtype=np.complex128)
+            accumulated = np.empty((dimension, dimension), dtype=np.complex128)
+            for col in range(cols):
+                center_factor = factors[row + half, col + half]
+                for row_offset in range(kernel_size):
+                    for col_offset in range(kernel_size):
+                        offset = row_offset * kernel_size + col_offset
+                        if row_offset == half and col_offset == half:
+                            distances[offset] = 0.0
+                        else:
+                            distance = _wishart_distance_nb(
+                                center_factor, factors[row + row_offset, col + col_offset],
+                                forward, reverse,
+                            )
+                            if not np.isfinite(distance):
+                                valid[row] = False
+                                distance = 0.0
+                            distances[offset] = distance
+                median = float(np.median(distances))
+                for offset in range(count):
+                    deviations[offset] = abs(distances[offset] - median)
+                mad = float(np.median(deviations))
+                sigma = 1.4826 * mad if mad > 0 else max(median, 1e-6)
+                threshold = median + sigma_range * sigma
+                weight_sum = 0.0
+                accumulated[:, :] = 0.0
+                for row_offset in range(kernel_size):
+                    for col_offset in range(kernel_size):
+                        distance = distances[row_offset * kernel_size + col_offset]
+                        if distance > threshold:
+                            continue
+                        weight = np.exp(-distance / (sigma + 1e-10))
+                        weight_sum += weight
+                        for component_row in range(dimension):
+                            for component_col in range(dimension):
+                                accumulated[component_row, component_col] += weight * padded[
+                                    row + row_offset, col + col_offset, component_row, component_col,
+                                ]
+                result[row, col] = accumulated / weight_sum
+
+    @_numba.njit(parallel=True, cache=True)
+    def _filter_wishart_nb(
+        padded: np.ndarray, factors: np.ndarray, kernel_size: int, sigma_range: float,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Filter independent rows in parallel with a distinct on-disk JIT cache."""
+        half = kernel_size // 2
+        rows, cols = padded.shape[0] - 2 * half, padded.shape[1] - 2 * half
+        dimension = padded.shape[2]
+        result = np.empty((rows, cols, dimension, dimension), dtype=np.complex128)
+        valid = np.ones(rows, dtype=np.bool_)
+        for row in _numba.prange(rows):
+            _filter_wishart_rows_nb(
+                padded, factors, kernel_size, sigma_range, row, row + 1, result, valid,
+            )
+        return result, valid
+
+    @_numba.njit(cache=True)
+    def _filter_wishart_serial_nb(
+        padded: np.ndarray, factors: np.ndarray, kernel_size: int, sigma_range: float,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Avoid parallel scheduling overhead when filtering small tiles."""
+        half = kernel_size // 2
+        rows, cols = padded.shape[0] - 2 * half, padded.shape[1] - 2 * half
+        dimension = padded.shape[2]
+        result = np.empty((rows, cols, dimension, dimension), dtype=np.complex128)
+        valid = np.ones(rows, dtype=np.bool_)
+        _filter_wishart_rows_nb(
+            padded, factors, kernel_size, sigma_range, 0, rows, result, valid,
+        )
+        return result, valid
+
+
+@processor_version('2.0.2')
 @processor_tags(category=ProcessorCategory.FILTERS, modalities=[ImageModality.SAR])
 class WishartFilter(PolarimetricFilter):
     """Adaptive Wishart-distance averaging of C2/T2/C3/T3/C4/T4 matrices.
@@ -96,8 +226,8 @@ class WishartFilter(PolarimetricFilter):
     statistical similarity, applying common weights to every matrix element
     rather than filtering polarization channels independently. A local
     median/MAD distance threshold suppresses dissimilar neighbors to reduce
-    smoothing across edges. Matrix inversions use trace-scaled regularization
-    to accommodate singular or poorly conditioned inputs.
+    smoothing across edges. Cholesky solves use trace-scaled regularization
+    to accommodate singular or poorly conditioned positive-semidefinite inputs.
 
     Use ``apply(matrix)`` for a formed CCYX matrix or
     ``apply(cube, input_kind='channels', matrix_type='T3')`` for CYX SLC data.
@@ -119,9 +249,6 @@ class WishartFilter(PolarimetricFilter):
         Multiplier for the robust distance spread in the adaptive threshold,
         in [0.5, 10], default 3. Smaller values exclude more dissimilar
         neighbors; larger values allow more spatial smoothing.
-    min_weight_sum : float
-        Minimum accumulated weight in [0, 1], default 0.1. Pixels below this
-        threshold retain their original matrix instead of a weighted average.
 
     Notes
     -----
@@ -129,11 +256,19 @@ class WishartFilter(PolarimetricFilter):
     The filtering kernel always operates directly on a CCYX tensor.
     Construction and runtime overrides use the same Annotated constraints.
     ENL does not affect the weights or require a scene-wide estimation pass.
-    Matrix input validation checks structure and finite values, not physical
-    Hermiticity or positive definiteness. Common nonnegative weights preserve
-    Hermitian structure for Hermitian inputs up to numerical precision.
-    Larger windows and matrix dimensions increase computational cost; the
-    distance buffer contains kernel_size**2 values per image pixel.
+    Matrices must be Hermitian within dtype-scaled roundoff and positive
+    definite after trace-scaled diagonal loading. Materially non-Hermitian or
+    indefinite matrices raise ValidationError. Common nonnegative weights
+    preserve positive semidefiniteness, but do not guarantee positive definite
+    output: original, not diagonally loaded, matrices are averaged. In
+    particular, collinear single-look samples can remain rank one. This is a
+    pixel-similarity filter, not a patch-based Wishart likelihood-ratio test.
+    Optional Numba acceleration (``grdl[polsar]``) fuses window distances,
+    robust statistics, and averaging with row-local scratch buffers. Large
+    tiles use parallel rows; small tiles avoid parallel launch overhead.
+    Without Numba, NumPy processes bounded pixel blocks. Neither path stores
+    kernel_size**2 distances for every image pixel. Compiled kernels are
+    cached, but first use can incur JIT compilation latency.
 
     Examples
     --------
@@ -147,9 +282,6 @@ class WishartFilter(PolarimetricFilter):
     sigma_range: Annotated[
         float, Range(min=0.5, max=10.0), Desc('Adaptive similarity threshold'),
     ] = 3.0
-    min_weight_sum: Annotated[
-        float, Range(min=0.0, max=1.0), Desc('Minimum weight sum to apply filter'),
-    ] = 0.1
 
     def __init__(
         self,
@@ -157,7 +289,6 @@ class WishartFilter(PolarimetricFilter):
         enl: float = 0.0,
         matrix_type: str = 'auto',
         sigma_range: float = 3.0,
-        min_weight_sum: float = 0.1,
     ) -> None:
         """Initialize an adaptive Wishart filter.
 
@@ -179,16 +310,11 @@ class WishartFilter(PolarimetricFilter):
         sigma_range : float
             Nonnegative multiplier for the robust distance spread in the
             adaptive threshold. The configured range is [0.5, 10.0].
-        min_weight_sum : float
-            Minimum accumulated neighbor weight required to replace the
-            center matrix. The configured range is [0.0, 1.0]. If the sum
-            is smaller, the original center matrix is retained.
         """
         self.kernel_size = kernel_size
         self.enl = enl
         self.matrix_type = validate_matrix_type(matrix_type)
         self.sigma_range = sigma_range
-        self.min_weight_sum = min_weight_sum
         self._resolve_params({})
         if enl != 0:
             warnings.warn(
@@ -210,8 +336,8 @@ class WishartFilter(PolarimetricFilter):
             Matrix image with shape ``(n, n, rows, cols)``. The matrix is
             padded by reflection at the spatial boundary.
         params : dict[str, Any]
-            Resolved filter parameters containing ``kernel_size``,
-            ``sigma_range``, and ``min_weight_sum``.
+            Resolved filter parameters containing ``kernel_size`` and
+            ``sigma_range``.
 
         Returns
         -------
@@ -239,60 +365,95 @@ class WishartFilter(PolarimetricFilter):
 
         ``S = sum(w * N) / sum(w)``.
 
-        When ``sum(w) < min_weight_sum``, the center matrix ``C`` is used
-        instead. The same weights apply to every matrix element, preserving
-        the joint polarimetric structure rather than filtering channels
-        independently.
+        The center distance is exactly zero and its weight is one, so the
+        denominator cannot vanish. The same weights apply to every matrix
+        element. Regularization is only used for similarity calculations;
+        averaging the original matrices does not guarantee full-rank output.
         """
         dimension, _, rows, cols = matrix.shape
         kernel_size = params['kernel_size']
         logger.info(
             'WishartFilter: processing %dx%d matrix image (%dx%d pixels) '
-            'with kernel_size=%d, sigma_range=%g, min_weight_sum=%g, dtype=%s',
+            'with kernel_size=%d, sigma_range=%g, dtype=%s',
             dimension, dimension, rows, cols, kernel_size,
-            params['sigma_range'], params['min_weight_sum'], matrix.dtype,
+            params['sigma_range'], matrix.dtype,
         )
         half = kernel_size // 2
-        pixel_count = rows * cols
-        padded = np.pad(
-            matrix, ((0, 0), (0, 0), (half, half), (half, half)), mode='reflect',
+        pixels = matrix.transpose(2, 3, 0, 1)
+        center_factor = self._batch_cholesky(pixels.reshape(-1, dimension, dimension))
+        padded_factors = np.pad(
+            center_factor.reshape(rows, cols, dimension, dimension),
+            ((half, half), (half, half), (0, 0), (0, 0)), mode='reflect',
         )
-        center = matrix.transpose(2, 3, 0, 1).reshape(pixel_count, dimension, dimension)
-        center_inv, center_logdet = self._batch_inv_logdet(center)
-        distances = np.empty((kernel_size * kernel_size, pixel_count), dtype=np.float64)
-        for row_offset in range(kernel_size):
-            for col_offset in range(kernel_size):
-                neighbor = padded[
-                    :, :, row_offset:row_offset + rows, col_offset:col_offset + cols,
-                ].transpose(2, 3, 0, 1).reshape(pixel_count, dimension, dimension)
-                distances[row_offset * kernel_size + col_offset] = self._batch_wishart_distance(
-                    center, center_inv, center_logdet, neighbor,
-                )
-        median = np.median(distances, axis=0)
-        mad = np.median(np.abs(distances - median[np.newaxis, :]), axis=0)
-        sigma = np.where(mad > 0, 1.4826 * mad, median.clip(min=1e-6))
-        threshold = median + params['sigma_range'] * sigma
-        weight_sum = np.zeros(pixel_count, dtype=np.float64)
-        accumulated = np.zeros((pixel_count, dimension, dimension), dtype=np.complex128)
-        for row_offset in range(kernel_size):
-            for col_offset in range(kernel_size):
-                distance = distances[row_offset * kernel_size + col_offset]
-                weight = np.where(
-                    distance > threshold, 0.0, np.exp(-distance / (sigma + 1e-10)),
-                )
-                neighbor = padded[
-                    :, :, row_offset:row_offset + rows, col_offset:col_offset + cols,
-                ].transpose(2, 3, 0, 1).reshape(pixel_count, dimension, dimension)
-                weight_sum += weight
-                accumulated += weight[:, np.newaxis, np.newaxis] * neighbor
-        low_weight = weight_sum < params['min_weight_sum']
-        safe_weight = np.where(low_weight, 1.0, weight_sum)
-        result = accumulated / safe_weight[:, np.newaxis, np.newaxis]
-        result[low_weight] = center[low_weight]
-        result = result.reshape(rows, cols, dimension, dimension).transpose(2, 3, 0, 1)
+        padded = np.pad(
+            np.ascontiguousarray(pixels, dtype=np.complex128),
+            ((half, half), (half, half), (0, 0), (0, 0)), mode='reflect',
+        )
+        if _HAS_NUMBA:
+            parallel_pixels = max(
+                _PARALLEL_MIN_PIXELS, _PARALLEL_PIXELS_PER_THREAD * _numba.get_num_threads(),
+            )
+            kernel = (
+                _filter_wishart_nb if rows * cols >= parallel_pixels
+                else _filter_wishart_serial_nb
+            )
+            result, valid = kernel(padded, padded_factors, kernel_size, params['sigma_range'])
+            if not np.all(valid):
+                raise ValidationError('Wishart distance must be finite and nonnegative')
+        else:
+            result = self._filter_numpy(padded, padded_factors, kernel_size, params['sigma_range'])
+        result = result.transpose(2, 3, 0, 1)
         if not np.iscomplexobj(matrix):
-            result = result.real
+            result = np.real(result)
         return result.astype(matrix.dtype, copy=False)
+
+    @staticmethod
+    def _filter_numpy(
+        padded: np.ndarray, factors: np.ndarray, kernel_size: int, sigma_range: float,
+    ) -> np.ndarray:
+        """Filter bounded pixel blocks without requiring optional Numba."""
+        half = kernel_size // 2
+        rows, cols = padded.shape[0] - 2 * half, padded.shape[1] - 2 * half
+        dimension = padded.shape[2]
+        stride = padded.shape[1]
+        pixels = padded.reshape(-1, dimension, dimension)
+        flat_factors = factors.reshape(-1, dimension, dimension)
+        pixel_count = rows * cols
+        block_size = max(1, _NUMPY_DISTANCE_BYTES // (8 * kernel_size * kernel_size))
+        result = np.empty((pixel_count, dimension, dimension), dtype=np.complex128)
+        for start in range(0, pixel_count, block_size):
+            stop = min(start + block_size, pixel_count)
+            indices = np.arange(start, stop)
+            centers = (indices // cols + half) * stride + indices % cols + half
+            center_factor = flat_factors[centers]
+            distances = np.empty((kernel_size * kernel_size, stop - start), dtype=np.float64)
+            for row_offset in range(kernel_size):
+                for col_offset in range(kernel_size):
+                    offset = row_offset * kernel_size + col_offset
+                    if row_offset == half and col_offset == half:
+                        distances[offset] = 0.0
+                        continue
+                    neighbors = centers + (row_offset - half) * stride + col_offset - half
+                    distances[offset] = WishartFilter._batch_wishart_distance(
+                        center_factor, flat_factors[neighbors],
+                    )
+            median = np.median(distances, axis=0)
+            mad = np.median(np.abs(distances - median[np.newaxis, :]), axis=0)
+            sigma = np.where(mad > 0, 1.4826 * mad, median.clip(min=1e-6))
+            threshold = median + sigma_range * sigma
+            weight_sum = np.zeros(stop - start, dtype=np.float64)
+            accumulated = np.zeros((stop - start, dimension, dimension), dtype=np.complex128)
+            for row_offset in range(kernel_size):
+                for col_offset in range(kernel_size):
+                    distance = distances[row_offset * kernel_size + col_offset]
+                    weight = np.where(
+                        distance > threshold, 0.0, np.exp(-distance / (sigma + 1e-10)),
+                    )
+                    neighbors = centers + (row_offset - half) * stride + col_offset - half
+                    weight_sum += weight
+                    accumulated += weight[:, np.newaxis, np.newaxis] * pixels[neighbors]
+            result[start:stop] = accumulated / weight_sum[:, np.newaxis, np.newaxis]
+        return result.reshape(rows, cols, dimension, dimension)
 
     @staticmethod
     def _regularise(batch: np.ndarray) -> np.ndarray:
@@ -317,11 +478,11 @@ class WishartFilter(PolarimetricFilter):
 
         The trace scale keeps the perturbation relative to the matrix energy,
         while the lower bound prevents zero matrices from producing a zero
-        regularizer. This keeps eigenvalues positive while staying
-        small relative to the matrix scale.
+        regularizer. For positive-semidefinite input this makes eigenvalues
+        positive while staying small relative to the matrix scale. It does
+        not repair arbitrary indefinite matrices or load the filter output.
         """
-        # Rank-one SLC matrices suffer cofactor cancellation in complex64;
-        # zero-matrix regularized determinants also underflow in that dtype.
+        # Promote before loading so small diagonal terms survive for rank-one inputs.
         batch = batch.astype(np.complex128, copy=False)
         dimension = batch.shape[-1]
         trace = np.real(np.einsum('mii->m', batch)).clip(min=1e-10)
@@ -330,141 +491,41 @@ class WishartFilter(PolarimetricFilter):
         return batch + scale[:, np.newaxis, np.newaxis] * identity[np.newaxis]
 
     @staticmethod
-    def _batch_inv_logdet(batch: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Return inverses and log-determinants of regularized matrices.
+    def _batch_cholesky(batch: np.ndarray) -> np.ndarray:
+        """Validate Hermitian input and factor each once-regularized matrix.
 
-        Uses analytic closed-form formulas for 2×2 and 3×3 matrices (pure
-        element-wise numpy, no LAPACK) and falls back to ``np.linalg.inv`` for
-        4×4.  Trace-scaled regularisation is applied first so that near-singular
-        (e.g. single-look) matrices are handled gracefully.
-
-        Parameters
-        ----------
-        batch : numpy.ndarray
-            Batch of square matrices with shape ``(..., n, n)``.
-
-        Returns
-        -------
-        tuple[numpy.ndarray, numpy.ndarray]
-            The regularized matrix inverses and the natural logarithm of the
-            absolute determinant for each matrix. Two- and three-dimensional
-            matrices use the explicit analytic helpers; other dimensions use
-            NumPy's batched inverse and sign-aware determinant routines.
+        Roundoff-sized Hermitian discrepancies are symmetrized for the
+        distance calculation only. Diagonal loading permits PSD samples,
+        including rank-one and zero matrices, but is not a general repair
+        for indefinite input. A failed factorization raises ValidationError.
         """
+        precision = np.finfo(np.real(batch).dtype).eps
+        adjoint = batch.swapaxes(-1, -2).conj()
+        magnitude = np.max(np.abs(batch), axis=(-2, -1))
+        discrepancy = np.max(np.abs(batch - adjoint), axis=(-2, -1))
+        if not np.isfinite(batch).all() or np.any(discrepancy > 32 * precision * magnitude):
+            raise ValidationError('Wishart matrices must be finite and Hermitian')
         regularized = WishartFilter._regularise(batch)
-        dimension = regularized.shape[-1]
-        if dimension == 2:
-            return WishartFilter._inv_logdet_2x2(regularized)
-        if dimension == 3:
-            return WishartFilter._inv_logdet_3x3(regularized)
-        inverse = np.linalg.inv(regularized)
-        sign, logdet = np.linalg.slogdet(regularized)
-        return inverse, np.where(sign != 0, logdet, -23.0)
-
-    @staticmethod
-    def _inv_logdet_2x2(batch: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Compute analytic inverses and log-determinants for 2x2 matrices.
-
-        Parameters
-        ----------
-        batch : numpy.ndarray
-            Complex matrix batch with shape ``(m, 2, 2)``.
-
-        Returns
-        -------
-        tuple[numpy.ndarray, numpy.ndarray]
-            The inverse and ``log(abs(det(M)))`` for each matrix, using
-
-            ``det(M) = M00 * M11 - M01 * M10``
-
-            and ``M_inv = det(M)**-1 * [[M11, -M01], [-M10, M00]]``.
-        """
-        first = batch[:, 0, 0]
-        upper = batch[:, 0, 1]
-        lower = batch[:, 1, 0]
-        last = batch[:, 1, 1]
-        determinant = first * last - upper * lower
-        inverse = np.empty_like(batch)
-        inv_det = 1.0 / determinant
-        inverse[:, 0, 0] = last * inv_det
-        inverse[:, 0, 1] = -upper * inv_det
-        inverse[:, 1, 0] = -lower * inv_det
-        inverse[:, 1, 1] = first * inv_det
-        return inverse, np.log(np.abs(determinant))
-
-    @staticmethod
-    def _inv_logdet_3x3(batch: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Compute cofactor-based inverses and log-determinants for 3x3 matrices.
-
-        Parameters
-        ----------
-        batch : numpy.ndarray
-            Complex matrix batch with shape ``(m, 3, 3)``.
-
-        Returns
-        -------
-        tuple[numpy.ndarray, numpy.ndarray]
-            The inverse and ``log(abs(det(M)))`` for each matrix. The inverse
-            is ``adj(M) / det(M)``, where ``adj(M)`` is the transpose of the
-            signed cofactor matrix. The determinant is expanded across the
-            first row as ``sum(M[0, j] * cofactor[0, j])``.
-        """
-        first = batch[:, 0, 0]
-        second = batch[:, 0, 1]
-        third = batch[:, 0, 2]
-        fourth = batch[:, 1, 0]
-        fifth = batch[:, 1, 1]
-        sixth = batch[:, 1, 2]
-        seventh = batch[:, 2, 0]
-        eighth = batch[:, 2, 1]
-        ninth = batch[:, 2, 2]
-
-        # Cofactors (= minors with sign, no transpose yet)
-        cofactor_00 = fifth * ninth - sixth * eighth
-        cofactor_01 = -(fourth * ninth - sixth * seventh)
-        cofactor_02 = fourth * eighth - fifth * seventh
-        cofactor_10 = -(second * ninth - third * eighth)
-        cofactor_11 = first * ninth - third * seventh
-        cofactor_12 = -(first * eighth - second * seventh)
-        cofactor_20 = second * sixth - third * fifth
-        cofactor_21 = -(first * sixth - third * fourth)
-        cofactor_22 = first * fifth - second * fourth
-
-        determinant = first * cofactor_00 + second * cofactor_01 + third * cofactor_02
-        inv_det = 1.0 / determinant
-
-        inverse = np.empty_like(batch)
-        # adjugate = cofactor^T → swap row/col indices
-        inverse[:, 0, 0] = cofactor_00 * inv_det
-        inverse[:, 0, 1] = cofactor_10 * inv_det
-        inverse[:, 0, 2] = cofactor_20 * inv_det
-        inverse[:, 1, 0] = cofactor_01 * inv_det
-        inverse[:, 1, 1] = cofactor_11 * inv_det
-        inverse[:, 1, 2] = cofactor_21 * inv_det
-        inverse[:, 2, 0] = cofactor_02 * inv_det
-        inverse[:, 2, 1] = cofactor_12 * inv_det
-        inverse[:, 2, 2] = cofactor_22 * inv_det
-        return inverse, np.log(np.abs(determinant))
+        regularized = 0.5 * regularized + 0.5 * regularized.swapaxes(-1, -2).conj()
+        try:
+            return np.linalg.cholesky(regularized)
+        except np.linalg.LinAlgError as error:
+            raise ValidationError(
+                'Wishart matrices must be positive definite after trace-scaled regularization'
+            ) from error
 
     @staticmethod
     def _batch_wishart_distance(
-        center: np.ndarray,
-        center_inv: np.ndarray,
-        center_logdet: np.ndarray,
-        neighbor: np.ndarray,
+        center_factor: np.ndarray,
+        neighbor_factor: np.ndarray,
     ) -> np.ndarray:
-        """Compute the symmetric Wishart distance for matrix pairs.
+        """Compute symmetrized Gaussian KL distance from Cholesky factors.
 
         Parameters
         ----------
-        center : numpy.ndarray
-            Center matrices with shape ``(m, n, n)``.
-        center_inv : numpy.ndarray
-            Inverses of the regularized center matrices.
-        center_logdet : numpy.ndarray
-            Log absolute determinants of the regularized center matrices.
-        neighbor : numpy.ndarray
-            Neighbor matrices with the same shape as ``center``.
+        center_factor, neighbor_factor : numpy.ndarray
+            Lower Cholesky factors of once-regularized HPD matrices, with
+            shape ``(m, n, n)``. Factors are cached per pixel by the kernel.
 
         Returns
         -------
@@ -473,29 +534,42 @@ class WishartFilter(PolarimetricFilter):
 
         Notes
         -----
-        Uses the full symmetric formula (identical to the reference per-pixel
-        algorithm) but operates on entire image batches at once.
-        The neighbor is regularized before its inverse and determinant are
-        computed. For center matrix ``C`` and neighbor ``N`` of dimension
-        ``n``, the implemented symmetric statistic is
+        For ``C = Lc @ Lc.H`` and ``N = Ln @ Ln.H``,
 
-            d(C, N) = ln|det(C)| + ln|det(N)| + tr(C⁻¹N) + tr(N⁻¹C) − 2p
+        ``D = ||solve(Lc, Ln)||_F**2 + ||solve(Ln, Lc)||_F**2 - 2*n``.
 
-        The neighbor inverse is computed analytically (no LAPACK for 2×2/3×3),
-        so this is fast even though both inverses are required.
-
-        The absolute value keeps numerical roundoff from producing negative
-        distances while preserving the existing symmetric formulation.
+        This equals ``tr(inv(C) @ N) + tr(inv(N) @ C) - 2*n``; the
+        log-determinants cancel. It is symmetric, vanishes at equality,
+        and is invariant to common positive scaling above the regularizer's
+        absolute trace floor. Only roundoff-sized negative values are clipped;
+        materially negative or nonfinite distances raise ValidationError.
         """
-        neighbor_reg = WishartFilter._regularise(neighbor)
-        neighbor_inv, neighbor_logdet = WishartFilter._batch_inv_logdet(neighbor_reg)
-
-        # tr(C⁻¹N) + tr(N⁻¹C) via batch einsum: tr(A@B) = ΣᵢⱼAᵢⱼBⱼᵢ
-        trace_cn = np.einsum('mij,mji->m', center_inv, neighbor_reg).real
-        trace_nc = np.einsum('mij,mji->m', neighbor_inv, center).real
-        distance = center_logdet + neighbor_logdet + trace_cn + trace_nc - 2 * center.shape[-1]
-        
-        return np.abs(distance)
+        # Both factors and solutions are lower triangular; avoid general LU solves.
+        forward = np.zeros_like(center_factor)
+        reverse = np.zeros_like(neighbor_factor)
+        for row in range(center_factor.shape[-1]):
+            forward[:, row, :row + 1] = (
+                neighbor_factor[:, row, :row + 1]
+                - np.einsum(
+                    'mi,mij->mj', center_factor[:, row, :row], forward[:, :row, :row + 1],
+                )
+            ) / center_factor[:, row, row, np.newaxis]
+            reverse[:, row, :row + 1] = (
+                center_factor[:, row, :row + 1]
+                - np.einsum(
+                    'mi,mij->mj', neighbor_factor[:, row, :row], reverse[:, :row, :row + 1],
+                )
+            ) / neighbor_factor[:, row, row, np.newaxis]
+        trace_sum = (
+            np.sum(np.abs(forward) ** 2, axis=(-2, -1))
+            + np.sum(np.abs(reverse) ** 2, axis=(-2, -1))
+        )
+        dimension = center_factor.shape[-1]
+        distance = trace_sum - 2 * dimension
+        tolerance = _DISTANCE_ROUNDOFF * np.maximum(trace_sum, 2 * dimension)
+        if not np.isfinite(distance).all() or np.any(distance < -tolerance):
+            raise ValidationError('Wishart distance must be finite and nonnegative')
+        return np.maximum(distance, 0.0)
 
 
 __all__ = ['WishartFilter']

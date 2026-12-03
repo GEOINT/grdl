@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **WishartFilter 2.0.2 performance**: Replaced general matrix solves with
+  triangular forward substitution. Optional cached Numba kernels fuse
+  distances, robust window statistics, and averaging, with parallel rows
+  for sufficiently large tiles and compiled serial execution for small ones.
+  Per-worker scratch replaces the image-wide distance stack. The NumPy
+  fallback uses bounded pixel blocks with an 8 MiB distance-buffer budget.
+  Added backend/reference parity, singular-input, reflected-border,
+  tile-halo, and memory-budget tests, plus tile-worker threading guidance.
+
+### Fixed
+
+- **WishartFilter 2.0.1**: Replaced the scale-dependent logdet-plus-trace
+  statistic with symmetrized Gaussian KL distance. Matrices are regularized
+  once and compared through cached Cholesky factors and solves, fixing
+  asymmetric treatment of singular samples. The center has exactly unit
+  weight, preventing zero-denominator and raw-center fallback behavior.
+  Removed the unused `min_weight_sum` parameter and private inverse/logdet
+  helpers. Invalid
+  non-Hermitian or non-factorable matrices now raise `ValidationError`.
+  Documented pixel-wise similarity and the lack of an HPD-output guarantee;
+  added distance-property, scale-equivariance, and singular-input regressions.
+
 ## [0.8.1] - 2026-11-05
 
 ### Added

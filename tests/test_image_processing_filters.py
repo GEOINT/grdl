@@ -1104,14 +1104,13 @@ class TestWishartFilter:
                 matrix_type="T3",
                 kernel_size=3,
                 sigma_range=2.0,
-                min_weight_sum=0.25,
             )
 
         records = [record for record in caplog.records if record.name == logger_name]
         assert len(records) == 1
         assert records[0].getMessage() == (
             "WishartFilter: processing 3x3 matrix image (8x8 pixels) "
-            "with kernel_size=3, sigma_range=2, min_weight_sum=0.25, dtype=complex64"
+            "with kernel_size=3, sigma_range=2, dtype=complex64"
         )
         assert filtering.kernel_size == 7
 

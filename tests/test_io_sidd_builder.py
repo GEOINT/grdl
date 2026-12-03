@@ -73,6 +73,16 @@ sarpy = pytest.importorskip('sarpy', reason='sarpy required for SIDD')
 REF_LAT, REF_LON = 33.5, -117.2
 
 
+@pytest.mark.parametrize('coordinate', [0, 1, 2])
+def test_polynomial_fit_rejects_nonfinite_samples(coordinate):
+    from grdl.IO.sar.sidd_builder import _fit_poly2d
+
+    samples = [np.arange(4, dtype=float) for _ in range(3)]
+    samples[coordinate][1] = np.nan
+    with pytest.raises(ValidationError, match='finite coordinate samples'):
+        _fit_poly2d(*samples, 1, 1)
+
+
 # ===================================================================
 # Fixtures
 # ===================================================================

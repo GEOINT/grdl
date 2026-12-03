@@ -40,6 +40,59 @@ import numpy as np
 
 # GRDL internal
 from grdl.IO.models.base import ImageMetadata
+from grdl.IO.models.common import RowCol
+from grdl.IO.models.sicd import (
+    SICDCollectionInfo, SICDFullImage, SICDImageData, SICDMetadata, SICDRadarCollection,
+    SICDTimeline, SICDTxFrequency,
+)
+
+
+def _processed_frequency_range(source_meta: object) -> Optional[SICDTxFrequency]:
+    swath = getattr(source_meta, 'swath_parameters', None)
+    center = getattr(swath, 'processed_center_frequency', None)
+    bandwidth = getattr(swath, 'processed_range_bandwidth', None)
+    if center is None or bandwidth is None:
+        return None
+    half_bandwidth = 0.5 * float(bandwidth)
+    return SICDTxFrequency(min=float(center) - half_bandwidth, max=float(center) + half_bandwidth)
+
+
+def build_sicd_metadata_from_nisar(
+    source_meta: 'NISARMetadata', rows: int, cols: int,
+) -> SICDMetadata:
+    """Describe a NISAR source grid for SICD-based geometry consumers.
+
+    Dimensions refer to the source RSLC, not a cropped or resampled product.
+    This view does not describe a synthesized polarization channel.
+    """
+    from grdl.IO.models._nisar_geometry import (
+        _build_nisar_sicd_sections, _collect_duration_from_source,
+        _collect_start_from_source, _side_of_track_from_source,
+    )
+
+    start = _collect_start_from_source(source_meta)
+    sections = _build_nisar_sicd_sections(
+        source_meta, rows, cols, _side_of_track_from_source(source_meta), start,
+    )
+    if 'timeline' not in sections:
+        sections['timeline'] = SICDTimeline(
+            collect_start=start, collect_duration=_collect_duration_from_source(source_meta),
+        )
+    identification = source_meta.identification
+    return SICDMetadata(
+        format='SICD', rows=rows, cols=cols, dtype=source_meta.dtype,
+        radar_collection=SICDRadarCollection(tx_frequency=_processed_frequency_range(source_meta)),
+        image_data=SICDImageData(
+            num_rows=rows, num_cols=cols, first_row=0, first_col=0,
+            full_image=SICDFullImage(num_rows=rows, num_cols=cols),
+            scp_pixel=RowCol(row=rows // 2, col=cols // 2),
+        ),
+        collection_info=SICDCollectionInfo(
+            collector_name=(identification.mission_id if identification else None) or 'NISAR',
+            core_name=identification.granule_id if identification else None,
+        ),
+        **sections,
+    )
 
 
 @dataclass

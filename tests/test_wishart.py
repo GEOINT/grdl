@@ -3,7 +3,7 @@
 Wishart regression tests and standalone synthetic packed-C2 demonstrations.
 
 Includes metadata-aware SLC execution, formed matrices, packed storage,
-non-finite input rejection, and analytic inverse/log-determinant probes.
+non-finite input rejection, and Cholesky factorization/distance probes.
 The standalone demonstrations exercise packed covariance storage; packed bands
 must not be confused with a cube of raw scattering channels.
 """
@@ -149,19 +149,260 @@ def test_complex_slc_is_not_misinterpreted_as_packed_c2():
         WishartFilter().apply(np.ones((4, 9, 11), dtype=np.complex64))
 
 
-def test_regularized_zero_and_rank_one_t3_have_finite_inverse():
+def test_regularized_zero_and_rank_one_t3_have_finite_cholesky():
     batch = np.zeros((2, 3, 3), dtype=np.complex64)
     batch[1] = 1.0
     with np.errstate(all="raise"):
-        inverse, logdet = WishartFilter._batch_inv_logdet(batch)
-    assert np.isfinite(inverse).all()
-    assert np.isfinite(logdet).all()
+        factor = WishartFilter._batch_cholesky(batch)
+    assert np.isfinite(factor).all()
     regularized = WishartFilter._regularise(batch)
     np.testing.assert_allclose(
-        regularized @ inverse,
-        np.broadcast_to(np.eye(3), batch.shape),
-        atol=1e-4,
+        factor @ factor.swapaxes(-1, -2).conj(),
+        regularized,
+        rtol=1e-12,
+        atol=0,
     )
+
+
+@pytest.mark.parametrize("dimension", [2, 3, 4])
+@pytest.mark.parametrize("scale", [1e-3, 1.0, 1e3])
+@pytest.mark.parametrize("rank_one", [False, True])
+def test_distance_identity_symmetry_and_scale_invariance(dimension, scale, rank_one):
+    rng = np.random.default_rng(42)
+    looks = 1 if rank_one else dimension + 2
+    vectors = rng.normal(size=(2, dimension, looks)) + 1j * rng.normal(
+        size=(2, dimension, looks)
+    )
+    matrices = vectors @ vectors.swapaxes(-1, -2).conj() / looks
+    factors = WishartFilter._batch_cholesky(matrices)
+    scaled_factors = WishartFilter._batch_cholesky(scale * matrices)
+    forward = WishartFilter._batch_wishart_distance(factors[:1], factors[1:])
+    reverse = WishartFilter._batch_wishart_distance(factors[1:], factors[:1])
+    scaled = WishartFilter._batch_wishart_distance(scaled_factors[:1], scaled_factors[1:])
+    identical = WishartFilter._batch_wishart_distance(scaled_factors, scaled_factors)
+    np.testing.assert_allclose(identical, 0, atol=1e-10)
+    np.testing.assert_allclose(forward, reverse, rtol=1e-10)
+    np.testing.assert_allclose(forward, scaled, rtol=1e-8)
+    assert np.all(forward >= 0)
+
+
+@pytest.mark.parametrize("dimension", [2, 3, 4])
+def test_distance_matches_regularized_trace_reference(dimension):
+    rng = np.random.default_rng(81)
+    samples = rng.normal(size=(2, dimension, dimension)) + 1j * rng.normal(
+        size=(2, dimension, dimension)
+    )
+    matrices = samples @ samples.swapaxes(-1, -2).conj() + np.eye(dimension)
+    factors = WishartFilter._batch_cholesky(matrices)
+    regularized = WishartFilter._regularise(matrices)
+    expected = (
+        np.trace(np.linalg.solve(regularized[0], regularized[1])).real
+        + np.trace(np.linalg.solve(regularized[1], regularized[0])).real
+        - 2 * dimension
+    )
+    actual = WishartFilter._batch_wishart_distance(factors[:1], factors[1:])
+    np.testing.assert_allclose(actual, expected, rtol=1e-12)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.complex64, np.complex128])
+@pytest.mark.parametrize("dimension", [2, 3, 4])
+def test_filter_is_scale_equivariant_and_preserves_dtype(dimension, dtype):
+    matrix = np.broadcast_to(np.eye(dimension)[:, :, None, None], (dimension, dimension, 5, 5))
+    matrix = matrix.astype(dtype).copy()
+    matrix[:, :, 2, 2] *= 2
+    filtering = WishartFilter(kernel_size=3)
+    reference = filtering.apply(matrix)
+    for scale in (1e-3, 1e3):
+        actual = filtering.apply(matrix * scale)
+        assert actual.dtype == matrix.dtype
+        np.testing.assert_allclose(actual / scale, reference, rtol=2e-6, atol=1e-7)
+
+
+@pytest.mark.parametrize("dimension", [2, 3, 4])
+def test_zero_and_collinear_samples_remain_finite_without_promising_hpd(dimension):
+    filtering = WishartFilter(kernel_size=3)
+    matrix = np.zeros((dimension, dimension, 5, 5), dtype=np.complex64)
+    with np.errstate(divide="raise", invalid="raise", over="raise"):
+        np.testing.assert_array_equal(filtering.apply(matrix), matrix)
+        matrix[0, 0] = 1
+        actual = filtering.apply(matrix)
+    np.testing.assert_allclose(actual, matrix, atol=1e-7)
+    assert np.all(np.linalg.matrix_rank(actual.transpose(2, 3, 0, 1)) == 1)
+
+
+@pytest.mark.parametrize("defect", ["nonhermitian", "indefinite"])
+def test_filter_rejects_invalid_matrix_physics(defect):
+    from grdl.exceptions import ValidationError
+
+    matrix = np.broadcast_to(np.eye(3)[:, :, None, None], (3, 3, 5, 5)).astype(complex).copy()
+    if defect == "nonhermitian":
+        matrix[0, 1, 2, 2] = 0.5j
+    else:
+        matrix[0, 0, 2, 2] = -1
+    with pytest.raises(ValidationError, match="Hermitian|positive definite"):
+        WishartFilter(kernel_size=3).apply(matrix)
+
+
+def test_roundoff_hermitian_discrepancies_are_accepted():
+    matrix = np.broadcast_to(np.eye(3)[:, :, None, None], (3, 3, 5, 5)).astype(np.complex64).copy()
+    matrix[0, 1] = 1j * np.finfo(np.float32).eps
+    actual = WishartFilter(kernel_size=3).apply(matrix)
+    assert np.isfinite(actual).all()
+    assert actual.dtype == matrix.dtype
+
+
+def test_min_weight_sum_is_not_an_algorithm_parameter():
+    import inspect
+
+    assert "min_weight_sum" not in inspect.signature(WishartFilter).parameters
+    filtering = WishartFilter(kernel_size=3)
+    assert "min_weight_sum" not in filtering._resolve_params({})
+
+
+def _wishart_reference(matrix, kernel_size=3, sigma_range=3.0):
+    dimension, _, rows, cols = matrix.shape
+    half = kernel_size // 2
+    center = matrix.transpose(2, 3, 0, 1).reshape(-1, dimension, dimension)
+    factors = WishartFilter._batch_cholesky(center)
+    padded_factors = np.pad(
+        factors.reshape(rows, cols, dimension, dimension),
+        ((half, half), (half, half), (0, 0), (0, 0)), mode="reflect",
+    )
+    padded = np.pad(matrix, ((0, 0), (0, 0), (half, half), (half, half)), mode="reflect")
+    distances = []
+    neighbors = []
+    for row_offset in range(kernel_size):
+        for col_offset in range(kernel_size):
+            neighbor_factor = padded_factors[
+                row_offset:row_offset + rows, col_offset:col_offset + cols,
+            ].reshape(-1, dimension, dimension)
+            forward = np.linalg.solve(factors, neighbor_factor)
+            reverse = np.linalg.solve(neighbor_factor, factors)
+            distance = np.maximum(
+                np.sum(np.abs(forward) ** 2, axis=(-2, -1))
+                + np.sum(np.abs(reverse) ** 2, axis=(-2, -1)) - 2 * dimension, 0,
+            )
+            if row_offset == half and col_offset == half:
+                distance[:] = 0
+            distances.append(distance)
+            neighbors.append(padded[
+                :, :, row_offset:row_offset + rows, col_offset:col_offset + cols,
+            ].transpose(2, 3, 0, 1).reshape(-1, dimension, dimension))
+    distances = np.stack(distances)
+    median = np.median(distances, axis=0)
+    mad = np.median(np.abs(distances - median), axis=0)
+    sigma = np.where(mad > 0, 1.4826 * mad, np.maximum(median, 1e-6))
+    weights = np.where(
+        distances <= median + sigma_range * sigma,
+        np.exp(-distances / (sigma + 1e-10)), 0,
+    )
+    result = np.sum(weights[:, :, None, None] * np.stack(neighbors), axis=0)
+    result /= weights.sum(axis=0)[:, None, None]
+    result = result.reshape(rows, cols, dimension, dimension).transpose(2, 3, 0, 1)
+    if not np.iscomplexobj(matrix):
+        result = np.real(result)
+    return result.astype(matrix.dtype)
+
+
+@pytest.fixture(params=["numpy", "numba_serial", "numba_parallel"])
+def wishart_backend(request, monkeypatch):
+    from grdl.image_processing.filters import wishart
+
+    if request.param == "numpy":
+        monkeypatch.setattr(wishart, "_HAS_NUMBA", False)
+        yield request.param
+    else:
+        if not wishart._HAS_NUMBA:
+            pytest.skip("Numba is not installed")
+        import numba
+
+        threads = numba.get_num_threads()
+        numba.set_num_threads(min(2, threads))
+        monkeypatch.setattr(
+            wishart, "_PARALLEL_MIN_PIXELS", 0 if request.param == "numba_parallel" else 10**9,
+        )
+        monkeypatch.setattr(wishart, "_PARALLEL_PIXELS_PER_THREAD", 0)
+        try:
+            yield request.param
+        finally:
+            numba.set_num_threads(threads)
+
+
+@pytest.mark.parametrize("dimension", [2, 3, 4])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.complex64, np.complex128])
+@pytest.mark.parametrize("rank_one", [False, True])
+def test_backends_match_general_solve_reference(wishart_backend, dimension, dtype, rank_one):
+    rng = np.random.default_rng(312)
+    looks = 1 if rank_one else dimension + 1
+    samples = rng.normal(size=(dimension, looks, 7, 9)).astype(dtype)
+    if np.issubdtype(dtype, np.complexfloating):
+        samples += 1j * rng.normal(size=samples.shape).astype(dtype)
+    matrix = np.einsum("ikxy,jkxy->ijxy", samples, samples.conj()) / looks
+    matrix[:, :, 0] = 0
+    actual = WishartFilter(kernel_size=3).apply(matrix)
+    expected = _wishart_reference(matrix)
+    tolerance = 2e-6 if np.dtype(dtype).itemsize <= 8 else 1e-9
+    np.testing.assert_allclose(actual, expected, rtol=tolerance, atol=tolerance)
+    assert actual.dtype == matrix.dtype
+
+
+@pytest.mark.parametrize("kernel_size", [3, 7])
+def test_halo_cropped_tiles_match_monolithic_filter(wishart_backend, kernel_size):
+    rng = np.random.default_rng(901)
+    samples = rng.normal(size=(3, 4, 15, 17)) + 1j * rng.normal(size=(3, 4, 15, 17))
+    matrix = np.einsum("ikxy,jkxy->ijxy", samples, samples.conj())
+    filtering = WishartFilter(kernel_size=kernel_size)
+    whole = filtering.apply(matrix)
+    half_rows, half_cols = filtering.tile_halo
+    for top, bottom, left, right in [(0, 6, 0, 7), (4, 10, 5, 12), (9, 15, 10, 17)]:
+        row_start, row_stop = max(0, top - half_rows), min(15, bottom + half_rows)
+        col_start, col_stop = max(0, left - half_cols), min(17, right + half_cols)
+        tile = filtering.apply(matrix[:, :, row_start:row_stop, col_start:col_stop])
+        core = tile[:, :, top - row_start:bottom - row_start, left - col_start:right - col_start]
+        np.testing.assert_allclose(core, whole[:, :, top:bottom, left:right], rtol=1e-11, atol=1e-11)
+
+
+@pytest.mark.parametrize("shape", [(1, 1), (1, 4), (4, 1), (2, 3)])
+def test_reflection_with_windows_larger_than_image(wishart_backend, shape):
+    rng = np.random.default_rng(24)
+    samples = rng.normal(size=(2, 3, *shape)) + 1j * rng.normal(size=(2, 3, *shape))
+    matrix = np.einsum("ikxy,jkxy->ijxy", samples, samples.conj())
+    actual = WishartFilter(kernel_size=7).apply(matrix)
+    np.testing.assert_allclose(actual, _wishart_reference(matrix, 7), rtol=1e-10, atol=1e-10)
+
+
+def test_numpy_distance_blocks_respect_memory_budget(monkeypatch):
+    from grdl.image_processing.filters import wishart
+
+    monkeypatch.setattr(wishart, "_HAS_NUMBA", False)
+    monkeypatch.setattr(wishart, "_NUMPY_DISTANCE_BYTES", 8 * 9 * 5)
+    batch_sizes = []
+    distance = WishartFilter._batch_wishart_distance
+
+    def record_distance(center_factor, neighbor_factor):
+        batch_sizes.append(center_factor.shape[0])
+        return distance(center_factor, neighbor_factor)
+
+    monkeypatch.setattr(WishartFilter, "_batch_wishart_distance", staticmethod(record_distance))
+    rng = np.random.default_rng(7)
+    samples = rng.normal(size=(3, 4, 7, 9)) + 1j * rng.normal(size=(3, 4, 7, 9))
+    matrix = np.einsum("ikxy,jkxy->ijxy", samples, samples.conj())
+    actual = WishartFilter(kernel_size=3).apply(matrix)
+    np.testing.assert_allclose(actual, _wishart_reference(matrix), rtol=1e-10, atol=1e-10)
+    assert max(batch_sizes) <= 5
+    assert len(batch_sizes) == 8 * 13
+
+
+def test_nonfinite_distances_raise_on_every_backend(wishart_backend):
+    from grdl.exceptions import ValidationError
+
+    matrix = np.zeros((3, 3, 3, 3), dtype=np.complex128)
+    matrix[:, :, 1, 1] = np.eye(3) * 1e300
+    with (
+        np.errstate(over="ignore", invalid="ignore"),
+        pytest.raises(ValidationError, match="distance must be finite"),
+    ):
+        WishartFilter(kernel_size=3).apply(matrix)
 
 
 def test_wishart_filters_quad_slc_with_zero_border_as_t3():
@@ -191,7 +432,8 @@ def create_synthetic_c2_covmat(
     cols : int
         Number of columns.
     add_speckle : bool
-        Whether to add multiplicative speckle noise.
+        Whether to average four complex Gaussian looks with the scene
+        covariance, preserving positive semidefiniteness.
 
     Returns
     -------
@@ -221,13 +463,21 @@ def create_synthetic_c2_covmat(
     # Stack into C2 format
     covmat = np.stack([c11, c12_real, c12_imag, c22], axis=0)
 
-    # Add speckle noise
     if add_speckle:
-        enl = 4.0  # Equivalent number of looks
-        for i in range(4):
-            # Multiplicative gamma-distributed speckle
-            speckle = np.random.gamma(enl, 1.0 / enl, size=(rows, cols))
-            covmat[i] *= speckle
+        from grdl.image_processing.decomposition.pol_matrix import pack_matrix, unpack_matrix
+
+        looks = 4
+        rng = np.random.default_rng(42)
+        covariance = unpack_matrix(covmat).transpose(2, 3, 0, 1)
+        factor = np.linalg.cholesky(covariance)
+        samples = (
+            rng.normal(size=(rows, cols, 2, looks))
+            + 1j * rng.normal(size=(rows, cols, 2, looks))
+        ) / np.sqrt(2.0)
+        # Sample correlated scattering vectors, not independent packed bands.
+        scattering = factor @ samples
+        covariance = scattering @ scattering.swapaxes(-1, -2).conj() / looks
+        covmat = pack_matrix(covariance.transpose(2, 3, 0, 1))
 
     return covmat.astype(np.float32)
 

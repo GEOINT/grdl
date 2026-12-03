@@ -208,9 +208,61 @@ individual calls. Joint filters validate construction and invocation through
 the same Annotated specifications, with finite numeric values, odd kernels,
 and additional algorithm constraints. Refined Lee exposes strictly positive
 `nlook`, not an independent `enl` control. IDAN exposes `enl`, `max_pixels`, and
-`similarity_threshold`. Wishart exposes `sigma_range` and `min_weight_sum`;
-its deprecated `enl` argument is informational and does not change weighting.
+`similarity_threshold`. Wishart exposes `sigma_range`; its deprecated `enl`
+argument is informational and does not change weighting. The center distance
+is exactly zero and its weight is one, so no minimum-weight setting is needed.
 Representation descriptors are separate from discovered algorithm tunables.
+
+### Wishart Distance and Matrix Rank
+
+WishartFilter uses the symmetrized Gaussian KL (Jeffreys) distance
+`D(C, N) = tr(inv(C) @ N) + tr(inv(N) @ C) - 2*p`. The log-determinants
+cancel; neither log-determinant offsets nor an absolute value belong in this
+distance. Each matrix is diagonally loaded once, using
+`1e-6 * max(real(trace(M)), 1e-10) / p`. Cached Cholesky factors and solves
+evaluate the distance without explicit inverses. Common positive scaling
+leaves the distance unchanged above the absolute trace floor. The adaptive
+median/MAD threshold and exponential weighting remain unchanged.
+
+With optional Numba installed (`grdl[polsar]`), WishartFilter 2.0.2 fuses
+triangular forward substitution, median/MAD, and weighted averaging into
+cached compiled kernels. Window scratch storage scales with active workers,
+not the number of image pixels. Matrix data, cached Cholesky factors, and
+output still require memory proportional to tile size. Without Numba, the
+vectorized triangular-solve fallback processes bounded pixel blocks with an
+8 MiB distance-buffer budget; median/MAD and matrix temporaries add memory.
+Neither backend allocates an image-wide `kernel_size**2` distance stack.
+
+Serial compiled execution handles small tiles; parallel rows are selected
+when a tile has at least `max(4096, 1024 * numba.get_num_threads())` pixels.
+First use may compile the serial and parallel kernels separately; subsequent
+calls reuse them across tile sizes and use Numba's on-disk cache. Complex128
+intermediates, reflected boundaries, and the original estimator are retained;
+`fastmath` is not enabled. Input precision is restored at the output boundary.
+
+For full-image tiling, include `kernel_size // 2` pixels of real neighboring
+data on each tile edge and crop the halo after filtering. Reflection is for
+the physical image boundary, not internal tile edges. Do not boxcar-multilook
+each tile independently before filtering if monolithic equivalence is needed.
+When a scheduler already processes tiles concurrently, limit Numba threads
+with `NUMBA_NUM_THREADS` before startup or `numba.set_num_threads()` in each
+worker to avoid CPU oversubscription. The filter does not change global thread
+settings. Set BLAS thread limits separately if the application requires them.
+
+Input must be Hermitian within dtype-scaled roundoff and positive definite
+after loading. Materially non-Hermitian or indefinite matrices raise
+`ValidationError`; roundoff-sized Hermitian discrepancies are symmetrized
+only for distance calculations. The filter averages the original matrices,
+so it preserves PSD structure for PSD input but does not guarantee HPD output.
+Zero regions stay zero and collinear single-look vectors can remain rank one,
+regardless of the number of contributing pixels. Decompositions requiring
+strictly positive eigenvalues need a separate, explicit conditioning policy.
+
+Similarity is pixel-wise, not patch-wise. This is not a Conradsen GLR test,
+does not use a chi-square acceptance threshold, and does not estimate an ENL
+map. Single-look similarity can be noise-sensitive. Compare scene-level ENL,
+edge preservation, point-target retention, and decomposition stability before
+choosing this estimator over Refined Lee or IDAN.
 
 `tile_halo` is an instance-level declaration. If call-time settings differ
 from constructor settings, the caller must plan tiling with those same effective
@@ -220,6 +272,10 @@ filters remain conservatively global; no finite-support declaration is implied
 by a kernel size alone.
 
 ## Migration and Ownership
+
+Remove `min_weight_sum` from WishartFilter construction and call-time settings;
+the parameter has been removed. The unused private inverse/log-determinant
+helpers have also been removed; matrix comparisons use Cholesky factors only.
 
 Prefer `apply(matrix, input_kind='matrix')` over `filter_matrix(matrix)`.
 Prefer `apply(cube, input_kind='channels', matrix_type='T3')` over
