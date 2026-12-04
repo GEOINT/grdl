@@ -659,7 +659,10 @@ def _extract_exploitation_features(
 
             polarizations = None
             pol_elems = (
-                info.findall('{*}Polarizations/{*}Polarization')
+                # info.findall('{*}Polarizations/{*}Polarization')
+                # SIDD 3.0 places Polarization directly under Information;
+                # also accept a Polarization wrapper.
+                info.findall('{*}Polarization') + info.findall('{*}Polarizations/{*}Polarization')
                 if info is not None else []
             )
             if pol_elems:
@@ -754,9 +757,19 @@ def _extract_exploitation_features(
                     row=_xml_float(res, '{*}Row'),
                     col=_xml_float(res, '{*}Col'),
                 )
+            polarizations = [
+                SIDDTxRcvPolarization(
+                    tx_polarization=_xml_str(pol, '{*}TxPolarizationProc'),
+                    rcv_polarization=_xml_str(pol, '{*}RcvPolarizationProc'),
+                )
+                for pol in (
+                    prod.findall('{*}Polarization') + prod.findall('{*}Polarizations/{*}Polarization')
+                )
+            ] or None
             products.append(SIDDExploitationFeaturesProduct(
                 resolution=resolution,
                 ellipticity=_xml_float(prod, '{*}Ellipticity'),
+                polarizations=polarizations,
                 north=_xml_float(prod, '{*}North'),
             ))
 
@@ -1456,6 +1469,13 @@ def _extract_exploitation_features_sarpy(
                     row=_safe_get(res, 'Row'),
                     col=_safe_get(res, 'Col'),
                 )
+            polarizations = [
+                SIDDTxRcvPolarization(
+                    tx_polarization=_safe_get(pol, 'TxPolarizationProc'),
+                    rcv_polarization=_safe_get(pol, 'RcvPolarizationProc'),
+                )
+                for pol in (_safe_get(prod, 'Polarization') or [])
+            ] or None
             products.append(SIDDExploitationFeaturesProduct(
                 resolution=resolution,
                 ellipticity=_safe_get(prod, 'Ellipticity'),
