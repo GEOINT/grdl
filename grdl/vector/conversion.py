@@ -30,6 +30,7 @@ from shapely.geometry import Point, box as shapely_box
 from shapely.geometry.base import BaseGeometry
 
 # GRDL internal
+from grdl.image_processing.base import ImageProcessor
 from grdl.image_processing.params import Desc, Range
 from grdl.image_processing.versioning import processor_version, processor_tags
 from grdl.vocabulary import ProcessorCategory
@@ -41,7 +42,7 @@ from grdl.vector.models import Feature, FeatureSet
     category=ProcessorCategory.ANALYZE,
     description='Convert raster pixels above threshold to point features.',
 )
-class RasterToPoints:
+class RasterToPoints(ImageProcessor):
     """
     Convert a raster array to a FeatureSet of point features.
 
@@ -61,6 +62,9 @@ class RasterToPoints:
     threshold: Annotated[float, Desc('Minimum pixel value threshold')] = 0.0
     band: Annotated[int, Range(min=0), Desc('Band index for multi-band arrays')] = 0
     sample_step: Annotated[int, Range(min=1), Desc('Spatial sub-sampling step')] = 1
+
+    __input_type__ = 'raster'
+    __output_type__ = 'feature_set'
 
     def __init__(
         self,
@@ -124,13 +128,24 @@ class RasterToPoints:
 
         return FeatureSet(features=features, crs=crs)
 
+    def execute(
+        self,
+        metadata: Any,
+        source: np.ndarray,
+        **kwargs: Any,
+    ) -> tuple:
+        """Execute conversion via the unified ``ImageProcessor`` protocol."""
+        self._metadata = metadata
+        crs = kwargs.pop('crs', 'EPSG:4326')
+        return self.convert(source, crs=crs), metadata
+
 
 @processor_version('1.0.0')
 @processor_tags(
     category=ProcessorCategory.ANALYZE,
     description='Rasterize feature geometries into a numpy array.',
 )
-class Rasterize:
+class Rasterize(ImageProcessor):
     """
     Rasterize feature geometries into a numpy array.
 
@@ -149,6 +164,9 @@ class Rasterize:
         Value to burn for each feature when ``value_field`` is None.
         Default 1.0.
     """
+
+    __input_type__ = 'feature_set'
+    __output_type__ = 'raster'
 
     def __init__(
         self,
@@ -211,3 +229,23 @@ class Rasterize:
                         result[r, c] = val
 
         return result
+
+    def execute(
+        self,
+        metadata: Any,
+        source: FeatureSet,
+        **kwargs: Any,
+    ) -> tuple:
+        """Execute rasterization via the unified ``ImageProcessor`` protocol."""
+        self._metadata = metadata
+        shape = kwargs.pop('shape', None)
+        if shape is None and metadata is not None:
+            rows = getattr(metadata, 'rows', None)
+            cols = getattr(metadata, 'cols', None)
+            if rows is not None and cols is not None:
+                shape = (int(rows), int(cols))
+        if shape is None:
+            raise ValueError(
+                "Rasterize.execute() requires 'shape' kwarg or metadata with 'rows'/'cols'."
+            )
+        return self.convert(source, shape=shape), metadata

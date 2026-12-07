@@ -45,9 +45,16 @@ from grdl.coregistration.utils import (
     compute_rms,
     warp_image,
 )
+from grdl.image_processing.versioning import processor_tags, processor_version
+from grdl.vocabulary import ProcessorCategory as PC
 logger = logging.getLogger(__name__)
 
 
+@processor_version('1.0.0')
+@processor_tags(
+    category=PC.COREGISTRATION,
+    description='Affine co-registration from control point correspondences.',
+)
 class AffineCoRegistration(CoRegistration):
     """Affine co-registration from control point correspondences.
 

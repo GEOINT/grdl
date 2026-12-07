@@ -23,7 +23,6 @@ _EXACT_REDIRECTS: dict[str, tuple[str, str]] = {
     "grdl.image_processing.fusion.pansharpen": ("grdl_eo.fusion.pansharpen", "grdl-eo"),
     "grdl.image_processing.spectral": ("grdl_eo.spectral", "grdl-eo"),
     "grdl.image_processing.spectral.indices": ("grdl_eo.spectral.indices", "grdl-eo"),
-    "grdl.image_processing.filters.edge": ("grdl_eo.filters.edge", "grdl-eo"),
     # SAR filters
     "grdl.image_processing.filters.base": ("grdl_sar.filters.base", "grdl-sar"),
     "grdl.image_processing.filters.sar_base": ("grdl_sar.filters.sar_base", "grdl-sar"),

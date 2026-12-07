@@ -70,6 +70,7 @@ class ProcessorCategory(Enum):
     ANALYZE = "analyze"
     NOISE = "noise"
     IMAGE_FORMATION = "image_formation"
+    COREGISTRATION = "coregistration"
 
 
 class DetectionType(Enum):

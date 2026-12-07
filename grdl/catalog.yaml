@@ -2,7 +2,7 @@ catalog_meta:
   format_version: 1
   package: grdl
   package_version: 0.8.1
-  next_id: 24
+  next_id: 40
 artifacts:
 - id: 1
   name: Brighter
@@ -22,6 +22,10 @@ artifacts:
   tags:
     modalities:
     - SAR
+    - EO
+    - MSI
+    - PAN
+    - HSI
     category:
     - enhance
   requires_global_pass: false
@@ -49,6 +53,10 @@ artifacts:
         maximum: 1.0
         default: 1.0e-05
     additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
 - id: 2
   name: Darker
   version: 1.0.0
@@ -67,6 +75,10 @@ artifacts:
   tags:
     modalities:
     - SAR
+    - EO
+    - MSI
+    - PAN
+    - HSI
     category:
     - enhance
   requires_global_pass: false
@@ -94,50 +106,11 @@ artifacts:
         maximum: 1.0
         default: 1.0e-05
     additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
 - id: 3
-  name: GDM
-  version: 1.0.0
-  artifact_type: grdl_processor
-  description: Generalized Density Mapping with graze/slope-aware cutoffs.
-  author: geoint.org
-  license: MIT
-  pypi_package: grdl
-  conda_package: grdl
-  conda_channel: conda-forge
-  processor_class: grdl.contrast.density.GDM
-  processor_version: 1.0.0
-  processor_type: transform
-  yaml_definition: null
-  python_dsl: null
-  tags:
-    modalities:
-    - SAR
-    category:
-    - enhance
-  requires_global_pass: false
-  alternatives: []
-  param_schema:
-    $schema: https://json-schema.org/draft/2020-12/schema
-    type: object
-    properties:
-      graze_deg:
-        type: number
-        description: Graze angle in degrees
-        minimum: 0.0
-        maximum: 90.0
-        default: 30.0
-      slope_deg:
-        type: number
-        description: Slope angle in degrees
-        minimum: -90.0
-        maximum: 90.0
-        default: 0.0
-      weighting:
-        type: string
-        description: Taper weighting (uniform|taylor)
-        default: uniform
-    additionalProperties: false
-- id: 4
   name: HighContrast
   version: 1.0.0
   artifact_type: grdl_processor
@@ -155,6 +128,10 @@ artifacts:
   tags:
     modalities:
     - SAR
+    - EO
+    - MSI
+    - PAN
+    - HSI
     category:
     - enhance
   requires_global_pass: false
@@ -182,7 +159,11 @@ artifacts:
         maximum: 1.0
         default: 1.0e-05
     additionalProperties: false
-- id: 5
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 4
   name: MangisDensity
   version: 1.0.0
   artifact_type: grdl_processor
@@ -200,6 +181,10 @@ artifacts:
   tags:
     modalities:
     - SAR
+    - EO
+    - MSI
+    - PAN
+    - HSI
     category:
     - enhance
   requires_global_pass: false
@@ -227,7 +212,11 @@ artifacts:
         maximum: 1.0
         default: 1.0e-05
     additionalProperties: false
-- id: 6
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 5
   name: PEDF
   version: 1.0.0
   artifact_type: grdl_processor
@@ -245,6 +234,10 @@ artifacts:
   tags:
     modalities:
     - SAR
+    - EO
+    - MSI
+    - PAN
+    - HSI
     category:
     - enhance
   requires_global_pass: false
@@ -272,7 +265,11 @@ artifacts:
         maximum: 1.0
         default: 1.0e-05
     additionalProperties: false
-- id: 7
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 6
   name: GammaCorrection
   version: 1.0.0
   artifact_type: grdl_processor
@@ -309,7 +306,11 @@ artifacts:
         maximum: 100.0
         default: 1.0
     additionalProperties: false
-- id: 8
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 7
   name: CLAHE
   version: 1.0.0
   artifact_type: grdl_processor
@@ -352,7 +353,11 @@ artifacts:
         maximum: 1.0
         default: 0.01
     additionalProperties: false
-- id: 9
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 8
   name: HistogramEqualization
   version: 1.0.0
   artifact_type: grdl_processor
@@ -389,7 +394,11 @@ artifacts:
         maximum: 65536
         default: 256
     additionalProperties: false
-- id: 10
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 9
   name: LinearStretch
   version: 1.0.0
   artifact_type: grdl_processor
@@ -428,7 +437,11 @@ artifacts:
         description: Upper threshold; None → input max
         default: null
     additionalProperties: false
-- id: 11
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 10
   name: LogStretch
   version: 1.0.0
   artifact_type: grdl_processor
@@ -465,7 +478,11 @@ artifacts:
         description: Upper clip threshold; None → input max
         default: null
     additionalProperties: false
-- id: 12
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 11
   name: NRLStretch
   version: 1.0.0
   artifact_type: grdl_processor
@@ -483,6 +500,10 @@ artifacts:
   tags:
     modalities:
     - SAR
+    - EO
+    - MSI
+    - PAN
+    - HSI
     category:
     - enhance
   requires_global_pass: false
@@ -504,7 +525,11 @@ artifacts:
         maximum: 100.0
         default: 99.0
     additionalProperties: false
-- id: 13
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 12
   name: SigmoidStretch
   version: 1.0.0
   artifact_type: grdl_processor
@@ -547,7 +572,306 @@ artifacts:
         maximum: 100.0
         default: 10.0
     additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 13
+  name: AffineCoRegistration
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Affine co-registration from control point correspondences.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.coregistration.affine.AffineCoRegistration
+  processor_version: 1.0.0
+  processor_type: coregistration
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - coregistration
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties: {}
+    additionalProperties: false
+  input_type: raster
+  output_type: raster
+  output_ports: null
+  kwarg_inputs: &id001
+    moving: raster
 - id: 14
+  name: FeatureMatchCoRegistration
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Automated feature-based co-registration using OpenCV ORB/SIFT.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.coregistration.feature_match.FeatureMatchCoRegistration
+  processor_version: 1.0.0
+  processor_type: coregistration
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - coregistration
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties: {}
+    additionalProperties: false
+  input_type: raster
+  output_type: raster
+  output_ports: null
+  kwarg_inputs: *id001
+- id: 15
+  name: ProjectiveCoRegistration
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Projective (homography) co-registration from control points.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.coregistration.projective.ProjectiveCoRegistration
+  processor_version: 1.0.0
+  processor_type: coregistration
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - coregistration
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties: {}
+    additionalProperties: false
+  input_type: raster
+  output_type: raster
+  output_ports: null
+  kwarg_inputs: *id001
+- id: 16
+  name: HighPassFilter
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: 'High-pass filter retaining fine spatial details: ``source - gaussian_blur(source)``.'
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.image_processing.filters.edge.HighPassFilter
+  processor_version: 1.0.0
+  processor_type: transform
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    modalities:
+    - PAN
+    - EO
+    - MSI
+    - HSI
+    - SAR
+    category:
+    - filters
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties:
+      cutoff:
+        type: number
+        description: Gaussian cutoff sigma
+        minimum: 0.1
+        maximum: 50.0
+        default: 2.0
+      mode:
+        type: string
+        description: Boundary mode
+        enum:
+        - reflect
+        - constant
+        - nearest
+        - mirror
+        - wrap
+        default: reflect
+    additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 17
+  name: LaplacianFilter
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Discrete Laplacian second-derivative edge detector.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.image_processing.filters.edge.LaplacianFilter
+  processor_version: 1.0.0
+  processor_type: transform
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    modalities:
+    - PAN
+    - EO
+    - MSI
+    - HSI
+    - SAR
+    category:
+    - edges
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties:
+      mode:
+        type: string
+        description: Boundary mode
+        enum:
+        - reflect
+        - constant
+        - nearest
+        - mirror
+        - wrap
+        default: reflect
+    additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 18
+  name: SobelFilter
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Sobel edge enhancement and gradient filter.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.image_processing.filters.edge.SobelFilter
+  processor_version: 1.0.0
+  processor_type: transform
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    modalities:
+    - PAN
+    - EO
+    - MSI
+    - HSI
+    - SAR
+    category:
+    - edges
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties:
+      output_type:
+        type: string
+        description: Gradient component
+        enum:
+        - magnitude
+        - gradient_x
+        - gradient_y
+        default: magnitude
+      mode:
+        type: string
+        description: Boundary mode
+        enum:
+        - reflect
+        - constant
+        - nearest
+        - mirror
+        - wrap
+        default: reflect
+    additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 19
+  name: UnsharpMaskFilter
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: 'Unsharp masking spatial sharpening filter: ``source + amount * (source
+    - blurred)``.'
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.image_processing.filters.edge.UnsharpMaskFilter
+  processor_version: 1.0.0
+  processor_type: transform
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    modalities:
+    - PAN
+    - EO
+    - MSI
+    - HSI
+    - SAR
+    category:
+    - enhance
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties:
+      radius:
+        type: number
+        description: Gaussian blur sigma
+        minimum: 0.1
+        maximum: 50.0
+        default: 1.0
+      amount:
+        type: number
+        description: Sharpening strength
+        minimum: 0.1
+        maximum: 10.0
+        default: 1.5
+      mode:
+        type: string
+        description: Boundary mode
+        enum:
+        - reflect
+        - constant
+        - nearest
+        - mirror
+        - wrap
+        default: reflect
+    additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 20
   name: GaussianFilter
   version: 1.0.0
   artifact_type: grdl_processor
@@ -593,7 +917,11 @@ artifacts:
         - wrap
         default: reflect
     additionalProperties: false
-- id: 15
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 21
   name: MeanFilter
   version: 1.0.0
   artifact_type: grdl_processor
@@ -633,7 +961,11 @@ artifacts:
         - wrap
         default: reflect
     additionalProperties: false
-- id: 16
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 22
   name: MaxFilter
   version: 1.0.0
   artifact_type: grdl_processor
@@ -673,7 +1005,11 @@ artifacts:
         - wrap
         default: reflect
     additionalProperties: false
-- id: 17
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 23
   name: MedianFilter
   version: 1.0.0
   artifact_type: grdl_processor
@@ -713,7 +1049,11 @@ artifacts:
         - wrap
         default: reflect
     additionalProperties: false
-- id: 18
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 24
   name: MinFilter
   version: 1.0.0
   artifact_type: grdl_processor
@@ -753,7 +1093,11 @@ artifacts:
         - wrap
         default: reflect
     additionalProperties: false
-- id: 19
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 25
   name: StdDevFilter
   version: 1.0.0
   artifact_type: grdl_processor
@@ -793,7 +1137,11 @@ artifacts:
         - wrap
         default: reflect
     additionalProperties: false
-- id: 20
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 26
   name: PercentileStretch
   version: 1.0.0
   artifact_type: grdl_processor
@@ -830,7 +1178,11 @@ artifacts:
         maximum: 100.0
         default: 98.0
     additionalProperties: false
-- id: 21
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 27
   name: ToDecibels
   version: 1.0.0
   artifact_type: grdl_processor
@@ -860,7 +1212,11 @@ artifacts:
         maximum: 0.0
         default: -60.0
     additionalProperties: false
-- id: 22
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 28
   name: Orthorectifier
   version: 0.1.0
   artifact_type: grdl_processor
@@ -892,7 +1248,11 @@ artifacts:
         - lanczos
         default: bilinear
     additionalProperties: false
-- id: 23
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 29
   name: Pipeline
   version: 1.0.0
   artifact_type: grdl_processor
@@ -915,4 +1275,323 @@ artifacts:
     type: object
     properties: {}
     additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 30
+  name: RasterToPoints
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Convert raster pixels above threshold to point features.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.vector.conversion.RasterToPoints
+  processor_version: 1.0.0
+  processor_type: converter
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - analyze
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties:
+      threshold:
+        type: number
+        description: Minimum pixel value threshold
+        default: 0.0
+      band:
+        type: integer
+        description: Band index for multi-band arrays
+        minimum: 0
+        default: 0
+      sample_step:
+        type: integer
+        description: Spatial sub-sampling step
+        minimum: 1
+        default: 1
+    additionalProperties: false
+  input_type: raster
+  output_type: feature_set
+  output_ports: null
+  kwarg_inputs: null
+- id: 31
+  name: Rasterize
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Rasterize feature geometries into a numpy array.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.vector.conversion.Rasterize
+  processor_version: 1.0.0
+  processor_type: converter
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - analyze
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties: {}
+    additionalProperties: false
+  input_type: feature_set
+  output_type: raster
+  output_ports: null
+  kwarg_inputs: null
+- id: 32
+  name: BufferOperator
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Buffer feature geometries by a fixed distance.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.vector.spatial.BufferOperator
+  processor_version: 1.0.0
+  processor_type: vector
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - analyze
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties:
+      distance:
+        type: number
+        description: Buffer distance in CRS units
+        minimum: 0.0
+        default: 1.0
+      resolution:
+        type: integer
+        description: Segments per quarter circle
+        minimum: 1
+        maximum: 128
+        default: 16
+    additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 33
+  name: CentroidOperator
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Compute centroid of each feature geometry.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.vector.spatial.CentroidOperator
+  processor_version: 1.0.0
+  processor_type: vector
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - analyze
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties: {}
+    additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 34
+  name: ClipOperator
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Clip features to a clipping geometry.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.vector.spatial.ClipOperator
+  processor_version: 1.0.0
+  processor_type: vector
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - analyze
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties: {}
+    additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 35
+  name: ConvexHullOperator
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Compute convex hull of each feature geometry.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.vector.spatial.ConvexHullOperator
+  processor_version: 1.0.0
+  processor_type: vector
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - analyze
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties: {}
+    additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 36
+  name: DissolveOperator
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Dissolve features by a property field.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.vector.spatial.DissolveOperator
+  processor_version: 1.0.0
+  processor_type: vector
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - analyze
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties: {}
+    additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 37
+  name: IntersectionOperator
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Compute intersection of two feature sets.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.vector.spatial.IntersectionOperator
+  processor_version: 1.0.0
+  processor_type: vector
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - analyze
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties: {}
+    additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 38
+  name: SpatialJoinOperator
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Spatial join of two feature sets.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.vector.spatial.SpatialJoinOperator
+  processor_version: 1.0.0
+  processor_type: vector
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - analyze
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties: {}
+    additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
+- id: 39
+  name: UnionOperator
+  version: 1.0.0
+  artifact_type: grdl_processor
+  description: Compute geometric union of all features.
+  author: geoint.org
+  license: MIT
+  pypi_package: grdl
+  conda_package: grdl
+  conda_channel: conda-forge
+  processor_class: grdl.vector.spatial.UnionOperator
+  processor_version: 1.0.0
+  processor_type: vector
+  yaml_definition: null
+  python_dsl: null
+  tags:
+    category:
+    - analyze
+  requires_global_pass: false
+  alternatives: []
+  param_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    properties: {}
+    additionalProperties: false
+  input_type: null
+  output_type: null
+  output_ports: null
+  kwarg_inputs: null
 remote_versions: []

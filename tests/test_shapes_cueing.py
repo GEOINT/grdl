@@ -97,7 +97,7 @@ class _ThresholdDetector(ImageDetector):
                 lat0, lon0, _ = geolocation.image_to_latlon(r0, c0)
                 lat1, lon1, _ = geolocation.image_to_latlon(r1, c1)
                 geo_geom = box(min(lon0, lon1), min(lat0, lat1), max(lon0, lon1), max(lat0, lat1))
-            detections.append(Detection(pixel_geometry=pix_geom, geo_geometry=geo_geom, confidence=1.0))
+            detections.append(Detection(pixel_geometry=pix_geom, geo_geometry=geo_geom, properties={}, confidence=1.0))
         return DetectionSet(
             detections=detections,
             detector_name="_ThresholdDetector",

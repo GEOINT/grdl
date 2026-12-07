@@ -281,8 +281,8 @@ class TestAffineCoRegistration:
         assert result.inlier_ratio == 1.0
         assert result.is_affine
 
-    def test_no_processor_version(self):
-        assert not hasattr(AffineCoRegistration, '__processor_version__')
+    def test_has_processor_version(self):
+        assert getattr(AffineCoRegistration, '__processor_version__', None) == '1.0.0'
 
 
 # ---------------------------------------------------------------------------
@@ -353,8 +353,8 @@ class TestProjectiveCoRegistration:
         assert result.metadata['method'] == 'projective_dlt'
         assert result.is_projective
 
-    def test_no_processor_version(self):
-        assert not hasattr(ProjectiveCoRegistration, '__processor_version__')
+    def test_has_processor_version(self):
+        assert getattr(ProjectiveCoRegistration, '__processor_version__', None) == '1.0.0'
 
 
 # ---------------------------------------------------------------------------

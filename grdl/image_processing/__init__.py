@@ -40,11 +40,15 @@ from grdl.image_processing.detection import (
 )
 from grdl.image_processing.filters import (
     GaussianFilter,
+    HighPassFilter,
+    LaplacianFilter,
     MaxFilter,
     MeanFilter,
     MedianFilter,
     MinFilter,
+    SobelFilter,
     StdDevFilter,
+    UnsharpMaskFilter,
 )
 from grdl.image_processing.intensity import PercentileStretch, ToDecibels
 from grdl.image_processing.ortho import (
@@ -101,10 +105,6 @@ _SAR_EXPORTS = {
 }
 
 _EO_EXPORTS = {
-    "SobelFilter",
-    "LaplacianFilter",
-    "UnsharpMaskFilter",
-    "HighPassFilter",
     "BroveyPanSharpenTransform",
     "SimpleMeanFusionTransform",
     "brovey_pan_sharpen",

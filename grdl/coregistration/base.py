@@ -29,6 +29,7 @@ Modified
 
 # Standard library
 from abc import ABC, abstractmethod
+from dataclasses import is_dataclass, replace as _dc_replace
 from typing import Any, Dict, Optional, Tuple
 
 # Third-party
@@ -36,6 +37,7 @@ import numpy as np
 
 # GRDL internal
 from grdl.coregistration.utils import apply_transform_to_points
+from grdl.image_processing.base import ImageProcessor
 
 
 class RegistrationResult:
@@ -181,7 +183,7 @@ class RegistrationResult:
         )
 
 
-class CoRegistration(ABC):
+class CoRegistration(ImageProcessor):
     """Abstract base class for image co-registration algorithms.
 
     Co-registration aligns a moving image to a fixed (reference) image by
@@ -193,6 +195,10 @@ class CoRegistration(ABC):
     objects are optional and can be used by algorithms that benefit from
     geographic prior knowledge (e.g., initial alignment guess).
     """
+
+    __input_type__: Optional[str] = "raster"
+    __output_type__: Optional[str] = "raster"
+    __kwarg_inputs__: Dict[str, str] = {"moving": "raster"}
 
     @abstractmethod
     def estimate(
@@ -260,3 +266,78 @@ class CoRegistration(ABC):
             region are set to 0.
         """
         ...
+
+    def execute(
+        self,
+        metadata: Any,
+        source: Any,
+        **kwargs: Any,
+    ) -> Tuple[np.ndarray, Any]:
+        """Execute co-registration via the unified ``ImageProcessor`` protocol.
+
+        Accepts ``fixed`` as ``source`` and ``moving`` as a keyword argument,
+        or a two-entry ``dict`` from DAG fan-in (mapping ``'fixed'``/``'moving'``
+        or the first two values). When ``registration_result`` is provided in
+        ``kwargs``, skips ``estimate()`` and directly warps ``moving``.
+
+        Returns
+        -------
+        tuple[np.ndarray, Any]
+            ``(aligned_image, updated_metadata)``.
+        """
+        self._metadata = metadata
+        moving = kwargs.pop("moving", None)
+        fixed_geo = kwargs.pop("fixed_geo", None)
+        moving_geo = kwargs.pop("moving_geo", None)
+        output_shape = kwargs.pop("output_shape", None)
+        reg_result = kwargs.pop("registration_result", None)
+
+        if isinstance(source, dict):
+            fixed = source.get("fixed")
+            if moving is None:
+                moving = source.get("moving")
+            if fixed is None or moving is None:
+                vals = list(source.values())
+                if fixed is None and len(vals) >= 1:
+                    fixed = vals[0]
+                if moving is None and len(vals) >= 2:
+                    moving = vals[1]
+        else:
+            fixed = source
+
+        if moving is None:
+            raise ValueError(
+                f"{type(self).__name__}.execute() requires a 'moving' image "
+                f"(pass moving=<array> or a 2-input fan-in dict)."
+            )
+
+        if reg_result is None:
+            if fixed is None:
+                raise ValueError(
+                    f"{type(self).__name__}.execute() requires a 'fixed' image "
+                    f"when 'registration_result' is not provided."
+                )
+            reg_result = self.estimate(
+                fixed, moving, fixed_geo=fixed_geo, moving_geo=moving_geo
+            )
+
+        if output_shape is None and fixed is not None and fixed.ndim >= 2:
+            output_shape = fixed.shape[:2]
+
+        aligned = self.apply(moving, reg_result, output_shape=output_shape)
+
+        updated_meta = metadata
+        if metadata is not None and is_dataclass(metadata) and aligned.ndim >= 2:
+            changes: Dict[str, Any] = {
+                "rows": aligned.shape[0],
+                "cols": aligned.shape[1],
+                "dtype": str(aligned.dtype),
+            }
+            if aligned.ndim == 3 and hasattr(metadata, "bands"):
+                changes["bands"] = aligned.shape[2]
+            try:
+                updated_meta = _dc_replace(metadata, **changes)
+            except TypeError:
+                pass
+
+        return aligned, updated_meta

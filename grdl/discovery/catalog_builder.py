@@ -110,6 +110,12 @@ def _infer_processor_type(cls: type) -> str:
         return "decomposition"
     if "ImageFormationAlgorithm" in mro_names:
         return "image_formation"
+    if "CoRegistration" in mro_names:
+        return "coregistration"
+    if "VectorProcessor" in mro_names:
+        return "vector"
+    if cls.__name__ in ("RasterToPoints", "Rasterize"):
+        return "converter"
     tags = getattr(cls, "__processor_tags__", {}) or {}
     cat = tags.get("category")
     cat_val = cat.value if hasattr(cat, "value") else cat
@@ -117,6 +123,8 @@ def _infer_processor_type(cls: type) -> str:
         return "decomposition"
     if cat_val == "image_formation":
         return "image_formation"
+    if cat_val == "coregistration":
+        return "coregistration"
     return "transform"
 
 
@@ -148,6 +156,8 @@ _BASE_ABCS = frozenset({
     "ImageDetector",
     "PolarimetricDecomposition",
     "ImageFormationAlgorithm",
+    "CoRegistration",
+    "VectorProcessor",
 })
 
 
@@ -207,6 +217,8 @@ def discover_package_processors(
                 continue
             if inspect.isabstract(obj) or obj.__name__ in _BASE_ABCS:
                 continue
+            if getattr(obj, "__deprecated__", False):
+                continue
 
             mro_names = {base.__name__ for base in obj.__mro__}
             is_proc = issubclass(obj, ImageProcessor) or "ImageFormationAlgorithm" in mro_names
@@ -260,6 +272,10 @@ def build_catalog_data(
                 "requires_global_pass": bool(getattr(cls, "__has_global_pass__", False)),
                 "alternatives": [],
                 "param_schema": extract_param_schema(cls),
+                "input_type": getattr(cls, "__input_type__", None),
+                "output_type": getattr(cls, "__output_type__", None),
+                "output_ports": getattr(cls, "__output_ports__", None),
+                "kwarg_inputs": getattr(cls, "__kwarg_inputs__", None),
             }
         )
 

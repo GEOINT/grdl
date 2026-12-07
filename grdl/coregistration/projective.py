@@ -44,9 +44,16 @@ from grdl.coregistration.utils import (
     compute_rms,
     warp_image,
 )
+from grdl.image_processing.versioning import processor_tags, processor_version
+from grdl.vocabulary import ProcessorCategory as PC
 logger = logging.getLogger(__name__)
 
 
+@processor_version('1.0.0')
+@processor_tags(
+    category=PC.COREGISTRATION,
+    description='Projective (homography) co-registration from control points.',
+)
 class ProjectiveCoRegistration(CoRegistration):
     """Projective (homography) co-registration from control points.
 

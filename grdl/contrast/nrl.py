@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 @processor_version('1.0.0')
 @processor_tags(
-    modalities=[IM.SAR],
+    modalities=[IM.SAR, IM.EO, IM.MSI, IM.PAN, IM.HSI],
     category=PC.ENHANCE,
     description='Linear-to-log knee remap (sarpy NRL).',
 )

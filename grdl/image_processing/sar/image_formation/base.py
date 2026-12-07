@@ -29,13 +29,16 @@ Modified
 
 # Standard library
 from abc import ABC, abstractmethod
-from typing import Any, Dict
+from typing import Any, Dict, Tuple
 
 # Third-party
 import numpy as np
 
+# GRDL internal
+from grdl.image_processing.base import ImageProcessor
 
-class ImageFormationAlgorithm(ABC):
+
+class ImageFormationAlgorithm(ImageProcessor):
     """ABC for SAR image formation algorithms.
 
     The interface is intentionally minimal: signal + geometry in,
@@ -84,3 +87,15 @@ class ImageFormationAlgorithm(ABC):
             sample spacing, impulse response bandwidth, k-space bounds,
             and unit vectors. Keys match SICD Grid fields.
         """
+
+    def execute(
+        self,
+        metadata: Any,
+        source: np.ndarray,
+        **kwargs: Any,
+    ) -> Tuple[np.ndarray, Any]:
+        """Execute image formation via the unified ``ImageProcessor`` protocol."""
+        self._metadata = metadata
+        geometry = kwargs.pop("geometry", None)
+        result = self.form_image(source, geometry)
+        return result, metadata

@@ -89,7 +89,7 @@ def _amplitude_to_density(
 
 @processor_version('1.0.0')
 @processor_tags(
-    modalities=[IM.SAR],
+    modalities=[IM.SAR, IM.EO, IM.MSI, IM.PAN, IM.HSI],
     category=PC.ENHANCE,
     description='Mangis 1994 logarithmic density remap (sarpy Density).',
 )
@@ -170,7 +170,7 @@ class MangisDensity(ImageTransform):
 
 @processor_version('1.0.0')
 @processor_tags(
-    modalities=[IM.SAR],
+    modalities=[IM.SAR, IM.EO, IM.MSI, IM.PAN, IM.HSI],
     category=PC.ENHANCE,
     description='MangisDensity preset: brighter (dmin=60, mmult=40).',
 )
@@ -183,7 +183,7 @@ class Brighter(MangisDensity):
 
 @processor_version('1.0.0')
 @processor_tags(
-    modalities=[IM.SAR],
+    modalities=[IM.SAR, IM.EO, IM.MSI, IM.PAN, IM.HSI],
     category=PC.ENHANCE,
     description='MangisDensity preset: darker (dmin=0, mmult=40).',
 )
@@ -196,7 +196,7 @@ class Darker(MangisDensity):
 
 @processor_version('1.0.0')
 @processor_tags(
-    modalities=[IM.SAR],
+    modalities=[IM.SAR, IM.EO, IM.MSI, IM.PAN, IM.HSI],
     category=PC.ENHANCE,
     description='MangisDensity preset: high contrast (dmin=30, mmult=4).',
 )
@@ -237,6 +237,8 @@ class GDM(ImageTransform):
         formula.
     """
 
+    __deprecated__ = True
+
     graze_deg: Annotated[
         float, Range(min=0.0, max=90.0),
         Desc('Graze angle in degrees'),
@@ -255,6 +257,12 @@ class GDM(ImageTransform):
         slope_deg: float,
         weighting: str = 'uniform',
     ) -> None:
+        import warnings
+        warnings.warn(
+            "grdl.contrast.GDM is deprecated and has moved to grdl_sar.contrast.GDM.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         self.graze_deg = float(graze_deg)
         self.slope_deg = float(slope_deg)
         self.weighting = weighting.lower()
@@ -333,7 +341,7 @@ class GDM(ImageTransform):
 
 @processor_version('1.0.0')
 @processor_tags(
-    modalities=[IM.SAR],
+    modalities=[IM.SAR, IM.EO, IM.MSI, IM.PAN, IM.HSI],
     category=PC.ENHANCE,
     description='Piecewise Extended Density Format (sarpy PEDF).',
 )

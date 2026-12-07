@@ -27,14 +27,16 @@ Modified
 """
 
 # Standard library
+import importlib
+import inspect
 import logging
-from typing import Any, List, Sequence, TYPE_CHECKING
+from typing import Any, Callable, List, Optional, Sequence, TYPE_CHECKING
 
 # Third-party
 import numpy as np
 
 # GRDL internal
-from grdl.image_processing.base import ImageTransform
+from grdl.image_processing.base import ImageProcessor, ImageTransform
 
 if TYPE_CHECKING:
     from grdl.IO.models.base import ImageMetadata
@@ -71,23 +73,23 @@ class Pipeline(ImageTransform):
     __processor_version__ = '1.0.0'
     __gpu_compatible__ = False
 
-    def __init__(self, steps: Sequence[ImageTransform]) -> None:
+    def __init__(self, steps: Sequence[ImageProcessor]) -> None:
         if not steps:
-            raise ValueError("Pipeline requires at least one transform")
+            raise ValueError("Pipeline requires at least one processor")
         for i, step in enumerate(steps):
-            if not isinstance(step, ImageTransform):
+            if not isinstance(step, ImageProcessor):
                 raise TypeError(
-                    f"Step {i} is not an ImageTransform: {type(step).__name__}"
+                    f"Step {i} is not an ImageProcessor: {type(step).__name__}"
                 )
-        self._steps: List[ImageTransform] = list(steps)
+        self._steps: List[ImageProcessor] = list(steps)
 
     @property
-    def steps(self) -> List[ImageTransform]:
-        """The ordered list of transforms in this pipeline.
+    def steps(self) -> List[ImageProcessor]:
+        """The ordered list of processors in this pipeline.
 
         Returns
         -------
-        List[ImageTransform]
+        List[ImageProcessor]
             Shallow copy of the step list.
         """
         return list(self._steps)
@@ -132,7 +134,12 @@ class Pipeline(ImageTransform):
                     lambda f, _b=base, _s=scale: outer_cb(_b + f * _s)
                 )
 
-            result = step.apply(result, **step_kwargs)
+            if isinstance(step, ImageTransform):
+                result = step.apply(result, **step_kwargs)
+            else:
+                result, _ = step.execute(
+                    getattr(self, "_metadata", None), result, **step_kwargs
+                )
 
             if outer_cb is not None:
                 outer_cb((i + 1) / n)
@@ -180,3 +187,66 @@ class Pipeline(ImageTransform):
 
         self._metadata = current_meta
         return result, current_meta
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this ``Pipeline`` into a portable dictionary representation."""
+        steps_data: list[dict[str, Any]] = []
+        for step in self._steps:
+            cls = type(step)
+            fqn = f"{cls.__module__}.{cls.__name__}"
+            if isinstance(step, Pipeline):
+                steps_data.append({"processor_class": fqn, "params": step.to_dict()})
+                continue
+
+            params: dict[str, Any] = {}
+            spec_names = {s.name for s in getattr(cls, "__param_specs__", ())}
+            try:
+                sig = inspect.signature(cls.__init__)
+                init_names = [
+                    p.name for p in sig.parameters.values()
+                    if p.name not in ("self", "args", "kwargs")
+                ]
+            except (ValueError, TypeError):
+                init_names = []
+
+            for pname in dict.fromkeys([*init_names, *spec_names]):
+                if hasattr(step, pname):
+                    val = getattr(step, pname)
+                    if isinstance(val, (int, float, str, bool, type(None), list, dict)):
+                        params[pname] = val
+
+            steps_data.append({"processor_class": fqn, "params": params})
+
+        return {
+            "name": type(self).__name__,
+            "version": getattr(self, "__processor_version__", "1.0.0"),
+            "steps": steps_data,
+        }
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        resolver: Optional[Callable[[str], type]] = None,
+    ) -> "Pipeline":
+        """Reconstruct a ``Pipeline`` from a dictionary produced by :meth:`to_dict`."""
+        def _default_resolve(fqn: str) -> type:
+            mod_path, _, attr = fqn.rpartition(".")
+            if not mod_path:
+                raise ImportError(f"Cannot resolve processor class '{fqn}' without module path.")
+            mod = importlib.import_module(mod_path)
+            return getattr(mod, attr)
+
+        resolve_fn = resolver or _default_resolve
+        steps: list[ImageProcessor] = []
+        for entry in data.get("steps", []):
+            proc_name = entry.get("processor_class") or entry.get("processor_name")
+            if not proc_name:
+                raise ValueError(f"Pipeline step entry missing 'processor_class': {entry}")
+            step_cls = resolve_fn(proc_name)
+            params = dict(entry.get("params") or {})
+            if issubclass(step_cls, Pipeline):
+                steps.append(step_cls.from_dict(params, resolver=resolve_fn))
+            else:
+                steps.append(step_cls(**params))
+        return cls(steps)
