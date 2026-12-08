@@ -1,4 +1,4 @@
-name: Build and Publish Conda Package
+name: Build Conda Package
 
 on:
   release:
@@ -22,9 +22,9 @@ jobs:
           activate-environment: build-env
           python-version: "3.11"
 
-      - name: Install conda-build and anaconda-client
+      - name: Install conda-build
         shell: bash -el {0}
-        run: conda install -y conda-build anaconda-client
+        run: conda install -y conda-build
 
       - name: Build conda package
         shell: bash -el {0}
@@ -39,11 +39,3 @@ jobs:
         with:
           name: grdl-conda-noarch
           path: conda-bld/noarch/*.conda
-
-      - name: Publish to Anaconda.org
-        if: ${{ github.event_name == 'release' && secrets.ANACONDA_API_TOKEN != '' }}
-        shell: bash -el {0}
-        env:
-          ANACONDA_API_TOKEN: ${{ secrets.ANACONDA_API_TOKEN }}
-        run: anaconda -t "$ANACONDA_API_TOKEN" upload --skip-existing conda-bld/noarch/*.conda
-
