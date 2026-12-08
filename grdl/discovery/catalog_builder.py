@@ -33,6 +33,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from grdl.catalog.models import Artifact
 from grdl.image_processing.base import ImageProcessor
 
 logger = logging.getLogger(__name__)
@@ -289,6 +290,25 @@ def build_catalog_data(
         "artifacts": artifacts,
         "remote_versions": [],
     }
+
+
+def build_catalog_artifacts(
+    package_name: str,
+    *,
+    dist_name: str | None = None,
+    author: str = "geoint.org",
+    license_name: str = "MIT",
+    ignore_errors: bool = True,
+) -> list[Artifact]:
+    """Introspect *package_name* and return ``grdl.catalog.Artifact`` objects."""
+    data = build_catalog_data(
+        package_name,
+        dist_name=dist_name,
+        author=author,
+        license_name=license_name,
+        ignore_errors=ignore_errors,
+    )
+    return [Artifact.from_dict(entry) for entry in data["artifacts"]]
 
 
 def export_catalog_yaml(

@@ -1,0 +1,47 @@
+{% set name = "grdl" %}
+{% set version = "0.8.1" %}
+
+package:
+  name: {{ name|lower }}
+  version: {{ version }}
+
+source:
+  path: ..
+
+build:
+  number: 0
+  noarch: python
+  script: {{ PYTHON }} -m pip install . --no-deps --no-build-isolation -vv
+
+requirements:
+  host:
+    - python >=3.11
+    - pip
+    - setuptools >=68.0
+    - wheel
+  run:
+    - python >=3.11
+    - numpy >=2.0.0
+    - scipy >=1.11.0
+
+test:
+  imports:
+    - grdl
+    - grdl.catalog
+  requires:
+    - pip
+  commands:
+    - pip check
+
+about:
+  home: https://github.com/GEOINT/grdl
+  license: MIT
+  license_family: MIT
+  license_file: LICENSE
+  summary: GEOINT Rapid Development Library — modular building blocks for geospatial intelligence image processing
+  dev_url: https://github.com/GEOINT/grdl
+
+extra:
+  recipe-maintainers:
+    - geoint
+
