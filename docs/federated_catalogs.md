@@ -145,3 +145,4 @@ assert "MaritimeContrastDetector" in processors
 - **Read-only component catalogs vs. local writable storage:** Entry-point `catalog.yaml` files inside site-packages are treated as read-only. User-created workflows and recorded macros in `grdk` are saved to the local SQLite database (`~/.grdl/catalog.db` by default, or overridden via `GRDK_CATALOG_PATH` / `~/.grdl/config.json`).
 - **Environment isolation:** Set `GRDK_CATALOG_PATH` to point at a mission- or classification-scoped SQLite database (for example, `/enclave/project_a/catalog.db`) to keep workflows separated by security context or program.
 - **Fit-for-purpose validation:** Because `grdl-te` consumes the same `grdl` APIs and component contracts, enclave T&E teams can evaluate `org-sar-detect` processors and workflows directly against classified ground-truth datasets without modifying `grdl-te` itself.
+
