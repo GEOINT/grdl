@@ -635,6 +635,58 @@ class TestSIDDXMLExtraction:
         assert ef.products[0].resolution.row == 0.5
         assert ef.products[0].ellipticity == 0.9
 
+    @pytest.mark.parametrize("wrapped", [False, True])
+    def test_exploitation_polarizations_from_sidd3_xml(self, wrapped):
+        from xml.etree import ElementTree as ET
+
+        from grdl.IO.sar.sidd import _extract_exploitation_features
+
+        start = '<Polarizations>' if wrapped else ''
+        end = '</Polarizations>' if wrapped else ''
+        xml = ET.fromstring(f"""
+            <SIDD xmlns="urn:SIDD:3.0.0">
+              <ExploitationFeatures>
+                <Collection>
+                  <Information>
+                    {start}<Polarization>
+                      <TxPolarization>H</TxPolarization>
+                      <RcvPolarization>V</RcvPolarization>
+                    </Polarization>{end}
+                  </Information>
+                </Collection>
+                <Product>
+                  {start}<Polarization>
+                    <TxPolarizationProc>V</TxPolarizationProc>
+                    <RcvPolarizationProc>H</RcvPolarizationProc>
+                  </Polarization>{end}
+                </Product>
+              </ExploitationFeatures>
+            </SIDD>
+        """)
+
+        ef = _extract_exploitation_features(xml)
+        assert ef is not None
+        collection_pol, = ef.collections[0].polarizations
+        product_pol, = ef.products[0].polarizations
+        assert (collection_pol.tx_polarization, collection_pol.rcv_polarization) == ('H', 'V')
+        assert (product_pol.tx_polarization, product_pol.rcv_polarization) == ('V', 'H')
+
+    def test_exploitation_product_polarizations_from_sarpy(self):
+        from types import SimpleNamespace
+
+        from grdl.IO.sar.sidd import _extract_exploitation_features_sarpy
+
+        sarpy = pytest.importorskip('sarpy.io.product.sidd3_elements.ExploitationFeatures')
+        product = sarpy.ExploitationFeaturesProductType(Polarizations=[
+            sarpy.ProcTxRcvPolarizationType(TxPolarizationProc='H', RcvPolarizationProc='V'),
+        ])
+        metadata = SimpleNamespace(ExploitationFeatures=SimpleNamespace(Products=[product]))
+
+        ef = _extract_exploitation_features_sarpy(metadata)
+        assert ef is not None
+        pol, = ef.products[0].polarizations
+        assert (pol.tx_polarization, pol.rcv_polarization) == ('H', 'V')
+
     def test_downstream_reprocessing_extraction(self):
         """Extract DownstreamReprocessing from XML."""
         from grdl.IO.sar.sidd import _extract_downstream_reprocessing
