@@ -7,7 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [0.9.0] - 2026-12-22
+
+### Added
+
+- **Modality packages**: `grdl-sar` provides SAR image formation, polarimetry,
+  speckle filtering, CFAR detection, and sub-aperture processing. `grdl-eo`
+  provides pan-sharpening, spectral indices, and EO filtering components.
+  Both packages build on GRDL's shared processor APIs.
+- **Federated catalogs**: Added shared catalog contracts, `FileSystemBlobStore`,
+  and tools for generating `catalog.yaml` from processor metadata. Installed
+  component packages can advertise their catalogs through `grdl.catalogs`
+  entry points. See the [federated catalog guide](docs/federated_catalogs.md).
+- **Conda packaging**: Added a core recipe and a build-only CI workflow.
+- **NISAR source geometry**: Added `build_sicd_metadata_from_nisar()` to expose
+  the original RSLC grid as SICD metadata without synthesizing a polarization
+  channel. Compact-pol synthesis now shares the same geometry helpers.
+
+### Changed
+
+- **Core framework**: Moved modality-specific processors out of core while
+  retaining shared I/O, metadata, geolocation, processor APIs, and generic
+  filters. Aligned `ImageProcessor` contracts and expanded `Pipeline`
+  serialization.
+- **Import migration**: Install the relevant modality package and use
+  `grdl_sar` or `grdl_eo` imports in new code. Supported legacy
+  `grdl.image_processing` imports redirect to the installed package and emit
+  a deprecation warning.
+
+### Fixed
+- **SIDD polynomial fitting**: Reject nonfinite coordinate samples and fitted
+  coefficients.
+- **SIDD 3.0 polarization**: Read direct or wrapped collection and product
+  polarization elements in XML, and retain product polarizations in the sarpy
+  reader.
 
 ## [0.8.1] - 2026-11-05
 

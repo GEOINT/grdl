@@ -363,6 +363,8 @@ def _fit_poly2d(
     xf = np.asarray(x, dtype=np.float64).ravel()
     yf = np.asarray(y, dtype=np.float64).ravel()
     zf = np.asarray(z, dtype=np.float64).ravel()
+    if not all(np.isfinite(values).all() for values in (xf, yf, zf)):
+        raise ValidationError('SIDD polynomial fitting requires finite coordinate samples')
 
     n_coefs = (order_x + 1) * (order_y + 1)
     if xf.size < n_coefs:
@@ -388,7 +390,10 @@ def _fit_poly2d(
     # Undo the input scaling: c_ij * sx**i * sy**j multiplies x**i y**j.
     i_pow = (sx ** np.arange(order_x + 1))[:, None]
     j_pow = (sy ** np.arange(order_y + 1))[None, :]
-    return scaled * i_pow * j_pow
+    result = scaled * i_pow * j_pow
+    if not np.isfinite(result).all():
+        raise ValidationError('SIDD polynomial fitting produced nonfinite coefficients')
+    return result
 
 
 # ===================================================================

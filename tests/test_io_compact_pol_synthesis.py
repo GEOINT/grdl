@@ -16,6 +16,7 @@ from grdl.IO.models.nisar import (
     NISARMetadata,
     NISAROrbit,
     NISARSwathParameters,
+    build_sicd_metadata_from_nisar,
 )
 from grdl.IO.sar.compact_pol_synthesis import (
     _build_compact_pol_sicd_metadata,
@@ -97,13 +98,13 @@ def _make_nisar_metadata(rows: int = 11, cols: int = 13) -> NISARMetadata:
 
 def test_build_compact_pol_sicd_metadata_from_nisar_is_geolocatable():
     """NISAR-based synthesis should populate the SICD geometry sections."""
-    meta = _build_compact_pol_sicd_metadata(
-        _make_nisar_metadata(),
-        "H",
-        rows=11,
-        cols=13,
-        transmit="R",
-    )
+    source = _make_nisar_metadata()
+    meta = build_sicd_metadata_from_nisar(source, rows=11, cols=13)
+    assert meta.collection_info.core_name != "COMPACT_POL"
+    assert meta.radar_collection is None or meta.radar_collection.tx_polarization != "RHC"
+    synthesized = _build_compact_pol_sicd_metadata(source, "H", 11, 13, "R")
+    assert synthesized.radar_collection.rcv_channels[0].tx_rcv_polarization == "RHC:H"
+    np.testing.assert_allclose(synthesized.position.arp_poly(0), meta.position.arp_poly(0))
 
     assert meta.geo_data is not None
     assert meta.geo_data.scp is not None

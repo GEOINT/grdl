@@ -65,6 +65,7 @@ from grdl.IO.sar.biomass import BIOMASSL1Reader, open_biomass
 
 # NISAR
 from grdl.IO.sar.nisar import NISARReader, open_nisar
+from grdl.IO.models.nisar import build_sicd_metadata_from_nisar
 from grdl.IO.sar.compact_pol_synthesis import (
     convert_quad_pol_to_compact,
     synthesize_compact_pol,
@@ -268,6 +269,7 @@ __all__ = [
     'open_sicd_collection',
     'open_biomass',
     'open_nisar',
+    'build_sicd_metadata_from_nisar',
     'convert_quad_pol_to_compact',
     'synthesize_compact_pol',
     'write_compact_pol_sicd',
